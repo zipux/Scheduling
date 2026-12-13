@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { ChevronLeft, ChevronRight, Copy, Plus, Send, TriangleAlert, LayoutTemplate, Info } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Send, TriangleAlert, LayoutTemplate, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -13,12 +13,34 @@ import { useAction } from "@/components/app/use-action";
 import { warningText } from "@/components/app/warning-text";
 import { formatCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
-import { copyWeekAction, moveShiftAction, publishWeekAction, saveLocationPreferenceAction } from "./actions";
+import { moveShiftAction, publishWeekAction, saveLocationPreferenceAction } from "./actions";
+import { ClearWeek, CopyWeek } from "./copy-week";
+import { dayStatus, type DayStatus } from "./planning";
+import { QuickShift, type Direction, type QuickTarget } from "./quick-shift";
 import { ShiftEditor, type EditorSeed } from "./shift-editor";
 import { TemplatesDialog } from "./templates-dialog";
 import type { BoardData, BoardShift } from "./types";
 
 const OPEN = "__open__";
+const DIRECTION_KEY = "schedule.quick.direction";
+
+const HATCH_GREY = "bg-[repeating-linear-gradient(135deg,var(--color-zinc-200)_0_3px,transparent_3px_9px)] dark:bg-[repeating-linear-gradient(135deg,var(--color-zinc-800)_0_3px,transparent_3px_9px)]";
+const HATCH_AMBER = "bg-[repeating-linear-gradient(135deg,var(--color-amber-200)_0_3px,transparent_3px_9px)] dark:bg-[repeating-linear-gradient(135deg,var(--color-amber-900)_0_3px,transparent_3px_9px)]";
+
+function subscribeDirection(cb: () => void) {
+  window.addEventListener(DIRECTION_KEY, cb);
+  window.addEventListener("storage", cb);
+  return () => {
+    window.removeEventListener(DIRECTION_KEY, cb);
+    window.removeEventListener("storage", cb);
+  };
+}
+const readDirection = (): Direction => (window.localStorage.getItem(DIRECTION_KEY) === "person" ? "person" : "day");
+
+/** Cell background for a person's availability that day. */
+function statusClass(st: DayStatus) {
+  return st.kind === "between" ? "bg-emerald-50 dark:bg-emerald-950/40" : st.kind === "unavailable" ? HATCH_GREY : st.kind === "timeOff" ? HATCH_AMBER : "";
+}
 
 function dayLabel(date: string, style: "short" | "long" = "short") {
   const d = new Date(`${date}T12:00:00Z`);
@@ -106,7 +128,15 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
   const router = useRouter();
   const sp = useSearchParams();
   const { pending, run } = useAction();
-  const [editor, setEditor] = useState<EditorSeed | null>(null);
+  const [editor, setEditor] = useState<(EditorSeed & { fromQuick?: boolean }) | null>(null);
+  const [quick, setQuick] = useState<QuickTarget | null>(null);
+  // Remembered per browser: some schedulers go across the week, others down the list.
+  const direction: Direction = useSyncExternalStore(subscribeDirection, readDirection, () => "day");
+  const chooseDirection = (d: Direction) => {
+    window.localStorage.setItem(DIRECTION_KEY, d);
+    window.dispatchEvent(new Event(DIRECTION_KEY));
+  };
+  const planning = data.canEdit && !!data.planning;
   const [publishOpen, setPublishOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [day, setDay] = useState(data.days.includes(data.today) ? data.today : data.days[0]);
@@ -181,20 +211,8 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
               <Plus aria-hidden />
               {t("addShift")}
             </Button>
-            <Button
-              variant="outline"
-              disabled={pending}
-              onClick={() =>
-                run(
-                  () => copyWeekAction(data.businessId, { weekStart: data.weekStart, locationIds: data.locations.map((l) => l.id) }),
-                  () => router.refresh(),
-                  { success: t("copiedWeek") },
-                )
-              }
-            >
-              <Copy aria-hidden />
-              {t("copyWeek")}
-            </Button>
+            <CopyWeek data={data} />
+            <ClearWeek data={data} />
             <Button variant="outline" onClick={() => setTemplatesOpen(true)}>
               <LayoutTemplate aria-hidden />
               {t("templates")}
@@ -228,6 +246,28 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
         </div>
       )}
 
+      {planning && (
+        <ul className="mb-2 hidden flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground md:flex" aria-label={t("legend.title")}>
+          <li className="flex items-center gap-1.5">
+            <span className="size-3 rounded-sm bg-background ring-1 ring-border" aria-hidden />
+            {t("legend.free")}
+          </li>
+          <li className="flex items-center gap-1.5">
+            <span className="size-3 rounded-sm bg-emerald-100 ring-1 ring-emerald-300 dark:bg-emerald-950" aria-hidden />
+            {t("legend.some")}
+          </li>
+          <li className="flex items-center gap-1.5">
+            <span className={cn("size-3 rounded-sm ring-1 ring-border", HATCH_GREY)} aria-hidden />
+            {t("legend.unavailable")}
+          </li>
+          <li className="flex items-center gap-1.5">
+            <span className={cn("size-3 rounded-sm ring-1 ring-amber-300", HATCH_AMBER)} aria-hidden />
+            {t("legend.timeOff")}
+          </li>
+          <li className="ml-auto">{t("legend.hint")}</li>
+        </ul>
+      )}
+
       {/* Desktop grid: employees × days */}
       <div className="hidden overflow-x-auto rounded-lg border md:block" data-testid="schedule-grid" tabIndex={0} role="region" aria-label={t("weekGrid")}>
         <table className="w-full min-w-[900px] table-fixed border-collapse text-sm">
@@ -259,25 +299,47 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
                 {data.days.map((d) => {
                   const cellKey = `${r.id}|${d}`;
                   const cell = data.shifts.filter((s) => s.date === d && (r.id === OPEN ? !s.membershipId : s.membershipId === r.id));
+                  // People's cells open the quick view; open shifts keep the full editor.
+                  const usesQuick = planning && r.id !== OPEN;
+                  const st: DayStatus = usesQuick ? dayStatus(data, r.id, d) : { kind: "free" };
+                  const active = quick?.memberId === r.id && quick.date === d;
+                  const label = st.kind === "between" ? t("cell.only", { range: st.label }) : st.kind === "unavailable" ? t("cell.unavailable") : st.kind === "timeOff" ? t("cell.timeOff") : null;
                   return (
                     <td
                       key={d}
-                      className={cn("space-y-1 p-1", dragOver === cellKey && "bg-primary/10", d === data.today && "bg-primary/5")}
+                      data-cell={cellKey}
+                      className={cn(
+                        "space-y-1 p-1",
+                        d === data.today && "bg-primary/5",
+                        statusClass(st),
+                        dragOver === cellKey && "bg-primary/10",
+                        active && "outline-2 -outline-offset-2 outline-primary",
+                      )}
                       onDragOver={data.canEdit ? (e) => (e.preventDefault(), setDragOver(cellKey)) : undefined}
                       onDragLeave={() => setDragOver(null)}
                       onDrop={data.canEdit ? (e) => onDrop(e, d, r.id) : undefined}
                     >
                       {cell.map((s) => (
-                        <ShiftChip key={s.id} s={s} showLocation={showLocation} onOpen={data.canEdit ? () => setEditor({ shift: s }) : undefined} draggable={data.canEdit} />
+                        <ShiftChip
+                          key={s.id}
+                          s={s}
+                          showLocation={showLocation}
+                          onOpen={data.canEdit ? () => (usesQuick ? setQuick({ memberId: r.id, date: d, shift: s }) : setEditor({ shift: s })) : undefined}
+                          draggable={data.canEdit}
+                        />
                       ))}
                       {data.canEdit && (
                         <button
                           type="button"
                           aria-label={t("addFor", { name: r.name, date: dayLabel(d) })}
-                          className="flex h-6 w-full items-center justify-center rounded text-muted-foreground opacity-0 hover:bg-muted hover:opacity-100 focus:opacity-100"
-                          onClick={() => setEditor({ date: d, membershipId: r.id === OPEN ? null : r.id })}
+                          className={cn(
+                            "flex w-full items-center justify-center rounded text-muted-foreground hover:bg-muted/70",
+                            cell.length === 0 && usesQuick ? "min-h-12 text-xs" : "h-6",
+                            (cell.length > 0 || !label) && "opacity-0 hover:opacity-100 focus:opacity-100",
+                          )}
+                          onClick={() => (usesQuick ? setQuick({ memberId: r.id, date: d }) : setEditor({ date: d, membershipId: r.id === OPEN ? null : r.id }))}
                         >
-                          <Plus className="size-3" aria-hidden />
+                          {cell.length === 0 && label ? <span aria-hidden>{label}</span> : <Plus className="size-3" aria-hidden />}
                         </button>
                       )}
                     </td>
@@ -341,7 +403,38 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
         })()}
       </div>
 
-      {editor && <ShiftEditor key={editor.shift?.id ?? `${editor.date}-${editor.membershipId}`} data={data} seed={editor} onClose={() => setEditor(null)} />}
+      {quick && (
+        <QuickShift
+          key={`${quick.memberId}|${quick.date}|${quick.shift?.id ?? "new"}|${quick.draft ? "draft" : ""}`}
+          data={data}
+          target={quick}
+          direction={direction}
+          onDirection={chooseDirection}
+          onClose={() => setQuick(null)}
+          onOpenCell={(memberId, date) => setQuick({ memberId, date })}
+          onFullDetails={(target, draft) => {
+            setQuick(null);
+            setEditor({ shift: target.shift, date: target.date, membershipId: target.memberId, draft, fromQuick: true });
+          }}
+        />
+      )}
+      {editor && (
+        <ShiftEditor
+          key={editor.shift?.id ?? `${editor.date}-${editor.membershipId}`}
+          data={data}
+          seed={editor}
+          onClose={() => setEditor(null)}
+          onBack={
+            editor.fromQuick
+              ? ({ membershipId, date, draft }) => {
+                  const keep = editor.shift && editor.shift.membershipId === membershipId && editor.shift.date === date ? editor.shift : undefined;
+                  setEditor(null);
+                  if (data.members.some((m) => m.id === membershipId) && data.days.includes(date)) setQuick({ memberId: membershipId, date, shift: keep, draft });
+                }
+              : undefined
+          }
+        />
+      )}
       {templatesOpen && <TemplatesDialog data={data} onClose={() => setTemplatesOpen(false)} />}
 
       {/* Publish confirmation lists every warning in the week (§5.1). */}

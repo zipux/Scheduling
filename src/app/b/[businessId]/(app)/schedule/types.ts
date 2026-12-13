@@ -1,4 +1,5 @@
 import type { ScheduleWarning } from "@/lib/schedule-warnings";
+import type { WeekPlanning } from "@/lib/shift-suggestions";
 
 export interface BoardShift {
   id: string;
@@ -15,6 +16,8 @@ export interface BoardShift {
   status: "draft" | "published";
   notes: string;
   past: boolean;
+  /** Already under way or over: Clear week leaves it alone. */
+  started: boolean;
   warnings: ScheduleWarning[];
   geofenceOverride: { mode: "off" } | { mode: "custom"; lat: number; lng: number; radiusM: number } | null;
 }
@@ -52,4 +55,6 @@ export interface BoardData {
     missingWage: number;
   };
   draftCount: number;
+  /** For suggesting hours in the quick-add popover; managers only. */
+  planning: WeekPlanning | null;
 }

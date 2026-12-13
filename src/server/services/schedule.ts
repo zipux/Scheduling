@@ -13,9 +13,11 @@ import {
   shiftInstants,
   timeInTz,
   weekDays,
+  weekdayOfKey,
   weekStartKey,
 } from "@/lib/time";
 import {
+  availabilityOn,
   computeWarnings,
   DEFAULT_MIN_REST_HOURS,
   paidHours,
@@ -24,6 +26,7 @@ import {
   type WShift,
 } from "@/lib/schedule-warnings";
 import { wageOn, type WageRow } from "@/lib/wages";
+import type { WeekPlanning } from "@/lib/shift-suggestions";
 import { enqueueScheduleChange, loadShiftForNotify, weekOfShift } from "./schedule-notify";
 import { checkEligible } from "./requests/common";
 
@@ -302,26 +305,74 @@ export async function publishWeek(ctx: BusinessContext, input: z.infer<typeof we
   return { published: drafts.length };
 }
 
-/** Copies last week's shifts (same local times, same people) into this week as drafts. */
-export async function copyPreviousWeek(ctx: BusinessContext, input: z.infer<typeof weekScopeSchema>) {
+/** "Same hours on" other days: several new draft shifts in one go. */
+export const createShiftsSchema = z.object({ shifts: z.array(shiftInputSchema).min(1).max(14) });
+
+export async function createShifts(ctx: BusinessContext, input: z.infer<typeof createShiftsSchema>) {
   assertCan(ctx, "schedule.edit");
+  // Validate everything first so a bad day doesn't leave half the shifts created.
+  for (const s of input.shifts) await resolveInput(ctx, s);
+  const ids: string[] = [];
+  for (const s of input.shifts) ids.push((await createShift(ctx, s)).id);
+  return { ids, created: ids.length };
+}
+
+export const copyWeekSchema = weekScopeSchema.extend({
+  fromWeekStart: z.string().refine(isDateKey, "Choose a week"),
+  /** fill: keep this week's shifts and skip people already working that day. replace: clear this week first. */
+  mode: z.enum(["fill", "replace"]).default("fill"),
+  /** Count only: how many shifts would be added and removed. */
+  dryRun: z.boolean().default(false),
+});
+
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400_000);
+
+/**
+ * Copies another week's shifts (same local times, same people) into this week as drafts.
+ * People who no longer work here are copied as open shifts.
+ */
+export async function copyWeek(ctx: BusinessContext, input: z.infer<typeof copyWeekSchema>) {
+  assertCan(ctx, "schedule.edit");
+  const target = weekStartKey(input.weekStart);
+  const sourceWeek = weekStartKey(input.fromWeekStart);
+  if (sourceWeek === target) throw new UserError("Choose a different week to copy from.", { fromWeekStart: ["Same week"] });
   const locations = await scopedLocations(ctx, input.locationIds);
-  const source = await shiftsInWeek(ctx, addDaysKey(input.weekStart, -7), locations);
-  const existing = await shiftsInWeek(ctx, input.weekStart, locations);
+  const now = new Date();
+  const current = await shiftsInWeek(ctx, target, locations);
+  // Replace clears what hasn't started; anything already under way stays and is kept in mind.
+  const toClear = input.mode === "replace" ? current.filter((s) => s.startsAt > now) : [];
+  const existing = input.mode === "replace" ? current.filter((s) => s.startsAt <= now) : current;
+  const source = await shiftsInWeek(ctx, sourceWeek, locations);
+  const offset = daysBetween(sourceWeek, target);
   const key = (loc: string, m: string | null, p: string | null, s: Date, e: Date) => `${loc}|${m}|${p}|${s.toISOString()}|${e.toISOString()}`;
   const have = new Set(existing.map((s) => key(s.locationId, s.membershipId, s.positionId, s.startsAt, s.endsAt)));
-  let created = 0;
+  // Person-days already planned this week. Taken from before the copy, so split shifts copy whole.
+  const busy = new Set(existing.filter((s) => s.membershipId).map((s) => `${s.membershipId}|${dateKeyInTz(s.startsAt, s.location.timezone)}`));
+  const people = new Map(
+    (await ctx.db.membership.findMany({ where: { id: { in: source.map((s) => s.membershipId).filter((m): m is string => !!m) } } })).map((m) => [m.id, m]),
+  );
+  const plan = [];
   for (const s of source) {
     const tz = s.location.timezone;
-    const date = addDaysKey(dateKeyInTz(s.startsAt, tz), 7);
+    const date = addDaysKey(dateKeyInTz(s.startsAt, tz), offset);
     const { startsAt, endsAt } = shiftInstants(date, timeInTz(s.startsAt, tz), timeInTz(s.endsAt, tz), tz);
-    if (have.has(key(s.locationId, s.membershipId, s.positionId, startsAt, endsAt))) continue;
-    const person = s.membershipId ? await ctx.db.membership.findUnique({ where: { id: s.membershipId } }) : null;
-    await ctx.db.shift.create({
+    const person = s.membershipId ? people.get(s.membershipId) : null;
+    const membershipId = person && person.status === "active" && !person.accessRevokedAt ? s.membershipId : null;
+    const k = key(s.locationId, membershipId, s.positionId, startsAt, endsAt);
+    if (have.has(k)) continue;
+    if (membershipId && busy.has(`${membershipId}|${date}`)) continue;
+    have.add(k);
+    plan.push({ s, membershipId, startsAt, endsAt });
+  }
+  if (input.dryRun) return { created: plan.length, cleared: toClear.length, createdIds: [] as string[], clearedIds: [] as string[] };
+  const clearedIds = toClear.length ? await clearShiftsIn(ctx, target, locations) : [];
+  const createdIds: string[] = [];
+  for (const { s, membershipId, startsAt, endsAt } of plan) {
+    const created = await ctx.db.shift.create({
       data: {
         locationId: s.locationId,
         positionId: s.positionId,
-        membershipId: person && person.status === "active" && !person.accessRevokedAt ? s.membershipId : null,
+        membershipId,
         startsAt,
         endsAt,
         breakMinutes: s.breakMinutes,
@@ -330,9 +381,78 @@ export async function copyPreviousWeek(ctx: BusinessContext, input: z.infer<type
         status: "draft",
       } as never,
     });
-    created++;
+    createdIds.push(created.id);
   }
-  return { created };
+  return { created: createdIds.length, cleared: clearedIds.length, createdIds, clearedIds };
+}
+
+/** Copies last week's shifts into this week as drafts. */
+export function copyPreviousWeek(ctx: BusinessContext, input: z.infer<typeof weekScopeSchema>) {
+  return copyWeek(ctx, { ...input, fromWeekStart: addDaysKey(input.weekStart, -7), mode: "fill", dryRun: false });
+}
+
+/**
+ * Removes every shift in the week that hasn't started yet. Shifts are soft-deleted so
+ * they can be restored. Staff with published shifts are told through the usual batched
+ * notification, which cancels itself if the shifts come back before it is sent (§9.1).
+ */
+async function clearShiftsIn(ctx: BusinessContext, weekStart: string, locations: { id: string; timezone: string }[]) {
+  const now = new Date();
+  const rows = (await shiftsInWeek(ctx, weekStart, locations)).filter((s) => s.startsAt > now);
+  for (const s of rows) {
+    if (s.status === "published" && s.membershipId) {
+      await enqueueScheduleChange(ctx.db, s, s.id, [s.membershipId], weekOfShift(s, s.location.timezone));
+    }
+  }
+  if (rows.length) await ctx.db.shift.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { deletedAt: now } });
+  return rows.map((r) => r.id);
+}
+
+export async function clearWeek(ctx: BusinessContext, input: z.infer<typeof weekScopeSchema>) {
+  assertCan(ctx, "schedule.edit");
+  const locations = await scopedLocations(ctx, input.locationIds);
+  const ids = await clearShiftsIn(ctx, weekStartKey(input.weekStart), locations);
+  await audit({
+    businessId: ctx.businessId,
+    actorUserId: ctx.userId,
+    action: "SCHEDULE_CLEARED",
+    data: { weekStart: input.weekStart, locationIds: locations.map((l) => l.id), shifts: ids.length },
+  });
+  return { cleared: ids.length, ids };
+}
+
+/** How long Clear week and Copy week can be undone. */
+const UNDO_WINDOW_MS = 60 * 60_000;
+
+export const undoScheduleSchema = z.object({
+  /** Shifts a clear removed: brought back. */
+  restoreIds: z.array(z.string().min(1)).max(2000).default([]),
+  /** Draft shifts a copy created: deleted. */
+  removeIds: z.array(z.string().min(1)).max(2000).default([]),
+});
+
+/** Undo for Clear week and Copy week. */
+export async function undoScheduleChange(ctx: BusinessContext, input: z.infer<typeof undoScheduleSchema>) {
+  assertCan(ctx, "schedule.edit");
+  const allowed = await accessibleLocationIds(ctx);
+  const since = new Date(Date.now() - UNDO_WINDOW_MS);
+  let removed = 0;
+  if (input.removeIds.length) {
+    const n = await ctx.db.shift.deleteMany({
+      where: { id: { in: input.removeIds }, status: "draft", deletedAt: null, locationId: { in: allowed }, createdAt: { gte: since } },
+    });
+    removed = n.count;
+  }
+  const rows = await ctx.db.shift.findMany({
+    where: { id: { in: input.restoreIds }, deletedAt: { gte: since }, locationId: { in: allowed } },
+    include: { location: { select: { name: true, timezone: true } }, position: { select: { name: true } } },
+  });
+  for (const s of rows) {
+    // Before it comes back: cancels a pending "removed" message, or announces it again if that was already sent.
+    if (s.status === "published" && s.membershipId) await enqueueScheduleChange(ctx.db, s, s.id, [s.membershipId], weekOfShift(s, s.location.timezone));
+  }
+  if (rows.length) await ctx.db.shift.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { deletedAt: null } });
+  return { restored: rows.length, removed };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -440,6 +560,70 @@ export async function loadWeek(ctx: BusinessContext, weekStart: string, location
     orderBy: { date: "asc" },
   });
   return { days, locations, shifts, members, warnings, wages, holidays, manager, showWages };
+}
+
+/** What the quick-add popover needs to suggest hours (managers only). */
+export async function loadPlanning(
+  ctx: BusinessContext,
+  weekStart: string,
+  locations: { id: string; timezone: string }[],
+  memberIds: string[],
+): Promise<WeekPlanning> {
+  const days = weekDays(weekStart);
+  const tz = locations[0]?.timezone ?? ctx.business.timezone;
+  const dayStart = (d: string) => localToUtc(d, "00:00", tz);
+  const from = dayStart(days[0]);
+  const to = dayStart(addDaysKey(days[6], 1));
+  const prevDays = weekDays(addDaysKey(weekStart, -7));
+  const [rules, timeOff, prev, payRules] = await Promise.all([
+    ctx.db.availabilityRule.findMany({ where: { membershipId: { in: memberIds }, status: "approved" } }),
+    ctx.db.timeOffRequest.findMany({
+      where: { membershipId: { in: memberIds }, status: "approved", startsAt: { lt: to }, endsAt: { gt: from } },
+      select: { membershipId: true, startsAt: true, endsAt: true },
+    }),
+    shiftsInWeek(ctx, prevDays[0], locations),
+    ctx.db.payRules.findUnique({ where: { businessId: ctx.businessId } }),
+  ]);
+  const availability: WeekPlanning["availability"] = {};
+  const off: WeekPlanning["timeOff"] = {};
+  for (const id of memberIds) {
+    const mine = rules
+      .filter((r) => r.membershipId === id)
+      .map<AvailabilityRuleLite>((r) => ({
+        weekday: r.weekday,
+        kind: r.kind,
+        startMinutes: r.startMinutes,
+        endMinutes: r.endMinutes,
+        effectiveFrom: r.effectiveFrom.toISOString().slice(0, 10),
+        requestId: r.requestId,
+      }));
+    for (const d of days) {
+      const rule = availabilityOn(mine, d).find((r) => r.weekday === weekdayOfKey(d));
+      if (rule?.kind === "unavailable") (availability[id] ??= {})[d] = { kind: "unavailable" };
+      else if (rule?.kind === "between" && rule.startMinutes !== null && rule.endMinutes !== null) {
+        (availability[id] ??= {})[d] = { kind: "between", from: rule.startMinutes, to: rule.endMinutes };
+      }
+      const s = dayStart(d);
+      const e = dayStart(addDaysKey(d, 1));
+      if (timeOff.some((t) => t.membershipId === id && t.startsAt < e && t.endsAt > s)) (off[id] ??= []).push(d);
+    }
+  }
+  const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+  return {
+    availability,
+    timeOff: off,
+    lastWeek: prev.map((s) => ({
+      membershipId: s.membershipId,
+      day: prevDays.indexOf(dateKeyInTz(s.startsAt, s.location.timezone)),
+      start: timeInTz(s.startsAt, s.location.timezone),
+      end: timeInTz(s.endsAt, s.location.timezone),
+      positionId: s.positionId,
+      locationId: s.locationId,
+      breakMinutes: s.breakMinutes,
+    })),
+    minPaidHours: num(payRules?.minimumDailyPayHours),
+    weeklyThresholdHours: num(payRules?.weeklyThresholdHours),
+  };
 }
 
 /** Future shifts with warnings, for the manager dashboard (§5.1). */

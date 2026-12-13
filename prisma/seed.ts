@@ -145,7 +145,8 @@ type Seeded = Awaited<ReturnType<typeof seedBusiness>>;
 /**
  * Two weeks of shifts: this week published, next week as drafts (with one
  * deliberate under-age assignment so the persistent warning is visible), plus
- * statutory holidays inside the period.
+ * statutory holidays inside the period. Each person's first shift next week is
+ * published too, so everyone has an upcoming shift whatever day the seed runs.
  */
 async function seedSchedule(biz: Seeded, tz: string) {
   const businessId = biz.business.id;
@@ -179,6 +180,7 @@ async function seedSchedule(biz: Seeded, tz: string) {
     for (const week of [0, 1]) {
       for (const [k, [offset, start, end, br]] of plan.entries()) {
         if ((k + i) % 2 === 1) continue; // stagger so people don't all work the same days
+        const published = week === 0 || k === i % 2; // k === i % 2: their first shift of the week
         const date = addDaysKey(week0, week * 7 + offset);
         await db.shift.create({
           data: {
@@ -188,8 +190,8 @@ async function seedSchedule(biz: Seeded, tz: string) {
             membershipId,
             ...shiftInstants(date, start, end, tz),
             breakMinutes: br,
-            status: week === 0 ? "published" : "draft",
-            publishedAt: week === 0 ? new Date() : null,
+            status: published ? "published" : "draft",
+            publishedAt: published ? new Date() : null,
           },
         });
       }

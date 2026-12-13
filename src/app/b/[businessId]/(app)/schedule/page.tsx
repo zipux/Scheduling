@@ -1,7 +1,7 @@
 import { getTranslations } from "next-intl/server";
 import { CalendarX2 } from "lucide-react";
 import { hasPermission, requireBusinessPage } from "@/server/auth/context";
-import { currentWeekStart, loadWeek, templateTimes } from "@/server/services/schedule";
+import { currentWeekStart, loadPlanning, loadWeek, templateTimes } from "@/server/services/schedule";
 import { resolveLocationScope } from "@/server/services/location-scope";
 import { hasCalendarFeed } from "@/server/platform/calendar";
 import { addDaysKey, dateKeyInTz, isDateKey, timeInTz, weekStartKey } from "@/lib/time";
@@ -51,6 +51,7 @@ export default async function SchedulePage({ params, searchParams }: PageProps<"
   const week = await loadWeek(ctx, weekStart, scope.ids);
   const templates = canEdit ? await ctx.db.shiftTemplate.findMany({ orderBy: { name: "asc" } }) : [];
   const positions = await ctx.db.position.findMany({ where: { archivedAt: null }, orderBy: { name: "asc" } });
+  const planning = canEdit ? await loadPlanning(ctx, weekStart, week.locations, week.members.map((m) => m.id)) : null;
   const now = new Date();
 
   const data: BoardData = {
@@ -78,6 +79,7 @@ export default async function SchedulePage({ params, searchParams }: PageProps<"
         status: s.status,
         notes: s.notes ?? "",
         past: s.endsAt < now,
+        started: s.startsAt <= now,
         // Persistent warnings: shown until resolved or the shift is in the past (§5.1).
         warnings: s.endsAt < now ? [] : (week.warnings.get(s.id) ?? []),
         geofenceOverride: (s.geofenceOverride as BoardData["shifts"][number]["geofenceOverride"]) ?? null,
@@ -114,6 +116,7 @@ export default async function SchedulePage({ params, searchParams }: PageProps<"
         }
       : null,
     draftCount: week.shifts.filter((s) => s.status === "draft").length,
+    planning,
   };
   return <ScheduleBoard data={data} />;
 }

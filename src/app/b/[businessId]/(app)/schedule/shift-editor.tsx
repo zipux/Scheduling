@@ -14,32 +14,49 @@ import { FieldError } from "@/components/app/field-error";
 import { useAction } from "@/components/app/use-action";
 import { warningText } from "@/components/app/warning-text";
 import type { ScheduleWarning } from "@/lib/schedule-warnings";
+import { cn } from "@/lib/utils";
 import { createShiftAction, deleteShiftAction, previewWarningsAction, updateShiftAction } from "./actions";
+import { PersonPanel } from "./person-panel";
+import type { QuickDraft } from "./quick-shift";
 import type { BoardData, BoardShift } from "./types";
 
 export interface EditorSeed {
   shift?: BoardShift;
   date?: string;
   membershipId?: string | null;
+  /** Values from the quick view, when opened with "Full details". */
+  draft?: QuickDraft;
 }
 
 type Override = "location" | "off" | "custom";
 
-export function ShiftEditor({ data, seed, onClose }: { data: BoardData; seed: EditorSeed | null; onClose: () => void }) {
+export function ShiftEditor({
+  data,
+  seed,
+  onClose,
+  onBack,
+}: {
+  data: BoardData;
+  seed: EditorSeed | null;
+  onClose: () => void;
+  /** Back to the quick view, keeping what was typed here. */
+  onBack?: (v: { membershipId: string; date: string; draft: QuickDraft }) => void;
+}) {
   const t = useTranslations("schedule");
   const tw = useTranslations("warnings");
   const router = useRouter();
   const { pending, fieldErrors, run } = useAction();
   const s = seed?.shift;
+  const d = seed?.draft;
   // §5.2: with a single location selected, new shifts default to it; with "All", location is required.
   const defaultLocation = s?.locationId ?? (data.scope.selected && data.scope.selected !== "all" ? data.scope.selected : data.locations.length === 1 ? data.locations[0].id : "");
   const [v, setV] = useState({
     date: s?.date ?? seed?.date ?? data.days[0],
-    start: s?.start ?? "09:00",
-    end: s?.end ?? "17:00",
-    breakMinutes: String(s?.breakMinutes ?? 0),
-    locationId: defaultLocation,
-    positionId: s?.positionId ?? "",
+    start: d?.start ?? s?.start ?? "09:00",
+    end: d?.end ?? s?.end ?? "17:00",
+    breakMinutes: String(d?.breakMinutes ?? s?.breakMinutes ?? 0),
+    locationId: d?.locationId ?? defaultLocation,
+    positionId: (d ? d.positionId : s?.positionId) ?? "",
     membershipId: s ? (s.membershipId ?? "") : (seed?.membershipId ?? ""),
     notes: s?.notes ?? "",
   });
@@ -99,6 +116,9 @@ export function ShiftEditor({ data, seed, onClose }: { data: BoardData; seed: Ed
     return score(b) - score(a) || a.name.localeCompare(b.name);
   });
 
+  // The side panel needs a person and a day inside the week on screen.
+  const panel = !!data.planning && !!v.membershipId && data.days.includes(v.date);
+
   const done = () => {
     onClose();
     router.refresh();
@@ -119,10 +139,11 @@ export function ShiftEditor({ data, seed, onClose }: { data: BoardData; seed: Ed
 
   return (
     <Dialog open={!!seed} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className={cn("max-h-[92dvh] overflow-y-auto", panel ? "sm:max-w-3xl" : "sm:max-w-lg")}>
         <DialogHeader>
           <DialogTitle>{s ? t("editShift") : t("newShift")}</DialogTitle>
         </DialogHeader>
+        <div className={cn(panel && "grid gap-5 sm:grid-cols-[1fr_15rem]")}>
         <form
           id="shift-form"
           noValidate
@@ -231,6 +252,8 @@ export function ShiftEditor({ data, seed, onClose }: { data: BoardData; seed: Ed
             </div>
           </details>
         </form>
+        {panel && <PersonPanel data={data} memberId={v.membershipId} date={v.date} draft={payload} excludeId={s?.id} />}
+        </div>
         <DialogFooter>
           {s && (
             <Button
@@ -241,6 +264,21 @@ export function ShiftEditor({ data, seed, onClose }: { data: BoardData; seed: Ed
               onClick={() => run(() => deleteShiftAction(data.businessId, { id: s.id }), done, { success: t("deleted") })}
             >
               {t("delete")}
+            </Button>
+          )}
+          {onBack && v.membershipId && (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() =>
+                onBack({
+                  membershipId: v.membershipId,
+                  date: v.date,
+                  draft: { start: v.start, end: v.end, breakMinutes: Number(v.breakMinutes) || 0, positionId: v.positionId || null, locationId: v.locationId },
+                })
+              }
+            >
+              {t("quick.backToQuick")}
             </Button>
           )}
           <Button type="button" variant="outline" onClick={onClose}>

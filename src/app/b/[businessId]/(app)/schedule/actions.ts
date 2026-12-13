@@ -3,8 +3,12 @@
 import { z } from "zod";
 import { businessAction } from "@/server/action";
 import {
-  copyPreviousWeek,
+  clearWeek,
+  copyWeek,
+  copyWeekSchema,
   createShift,
+  createShifts,
+  createShiftsSchema,
   createTemplate,
   deleteShift,
   deleteTemplate,
@@ -13,6 +17,8 @@ import {
   publishWeek,
   shiftInputSchema,
   templateSchema,
+  undoScheduleChange,
+  undoScheduleSchema,
   updateShift,
   weekScopeSchema,
 } from "@/server/services/schedule";
@@ -30,7 +36,10 @@ export const moveShiftAction = businessAction(
   (ctx, i) => moveShift(ctx, i.id, { date: i.date, membershipId: i.membershipId }),
 );
 export const publishWeekAction = businessAction(weekScopeSchema, publishWeek);
-export const copyWeekAction = businessAction(weekScopeSchema, copyPreviousWeek);
+export const createShiftsAction = businessAction(createShiftsSchema, createShifts);
+export const copyWeekAction = businessAction(copyWeekSchema, copyWeek);
+export const clearWeekAction = businessAction(weekScopeSchema, clearWeek);
+export const undoScheduleAction = businessAction(undoScheduleSchema, undoScheduleChange);
 export const createTemplateAction = businessAction(templateSchema, async (ctx, i) => ({ id: (await createTemplate(ctx, i)).id }));
 export const deleteTemplateAction = businessAction(z.object({ id: z.string().min(1) }), (ctx, i) => deleteTemplate(ctx, i.id));
 export const saveLocationPreferenceAction = businessAction(z.object({ value: z.string().min(1) }), (ctx, i) =>

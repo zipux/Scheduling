@@ -217,13 +217,25 @@ describe("location switcher (§5.2)", () => {
 describe(".ics feed", () => {
   it("contains only the user's own published shifts; rotating kills the old link", async () => {
     const user = await db.membership.findUniqueOrThrow({ where: { id: teen } });
-    await db.shift.updateMany({ where: { membershipId: teen }, data: { status: "published" } });
+    // The feed reaches back 30 days from now, so these dates are relative to today.
+    await db.shift.deleteMany({ where: { membershipId: teen } });
+    const shiftAt = (days: number, status: "draft" | "published") => {
+      const startsAt = new Date(Date.now() + days * 86400_000);
+      return db.shift.create({
+        data: { businessId: A.business.id, locationId: A.location.id, positionId: A.position.id, membershipId: teen, startsAt, endsAt: new Date(startsAt.getTime() + 4 * 3600_000), status },
+      });
+    };
+    const upcoming = await shiftAt(3, "published");
+    const recent = await shiftAt(-20, "published");
+    const old = await shiftAt(-40, "published");
+    const draft = await shiftAt(4, "draft");
     const url = await rotateCalendarFeed(user.userId);
     const token = url.split("/").pop()!;
     const ics = (await calendarForToken(token))!;
     expect(ics).toContain("BEGIN:VCALENDAR");
-    const n = (ics.match(/BEGIN:VEVENT/g) ?? []).length;
-    expect(n).toBe(await db.shift.count({ where: { membershipId: teen, status: "published", deletedAt: null } }));
+    expect(ics.match(/BEGIN:VEVENT/g) ?? []).toHaveLength(2);
+    for (const s of [upcoming, recent]) expect(ics).toContain(`${s.id}@shiftwise`);
+    for (const s of [old, draft]) expect(ics).not.toContain(s.id);
     expect(ics).not.toContain("Emp One");
     const url2 = await rotateCalendarFeed(user.userId);
     expect(await calendarForToken(token)).toBeNull();

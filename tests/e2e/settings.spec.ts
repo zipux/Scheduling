@@ -55,15 +55,17 @@ test.describe("Phase 3 — locations, positions & wages", () => {
 
   test("owner gives an employee a raise; the employee sees it in My pay", async ({ page }, info) => {
     const amount = info.project.name === "mobile" ? "19.10" : "19.20";
+    // Always in the future, so the wage shows as "starts …".
+    const from = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
     const base = await signInToBusiness(page, "owner@maple.example.com");
     await page.goto(`${base}/people`);
     await page.getByTestId("member-list").getByRole("link", { name: /Liam Host/ }).click();
     await expect(page.getByTestId("wage-history")).toContainText("$17.50");
     await page.getByLabel(/Rate per hour/).fill(amount);
-    await page.getByLabel("Effective from").fill("2026-12-01");
+    await page.getByLabel("Effective from").fill(from);
     await page.getByRole("button", { name: "Add wage" }).click();
     await expect(page.getByTestId("wage-history")).toContainText(`$${amount}`);
-    await expect(page.getByTestId("wage-history")).toContainText("starts 2026-12-01");
+    await expect(page.getByTestId("wage-history")).toContainText(`starts ${from}`);
     await expectNoHorizontalScroll(page);
 
     await page.context().clearCookies();

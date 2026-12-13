@@ -60,7 +60,27 @@ async function firstHref(page: Page, path: string, pattern: RegExp) {
   return href!;
 }
 
+/** axe on whatever is open right now (popovers, dialogs), without navigating. */
+async function scanOpen(page: Page, label: string) {
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const summary = violations.map((v) => `${label} — ${v.id} (${v.impact}): ${v.help}\n  ${v.nodes.slice(0, 5).map((n) => n.target.join(" ")).join("\n  ")}`);
+  expect.soft(summary, summary.join("\n")).toEqual([]);
+}
+
 test.describe("Phase 9 — accessibility", () => {
+  test("schedule: the cell quick view and the copy-week calendar", async ({ page }, info) => {
+    test.skip(info.project.name !== "desktop", "both live on the desktop grid");
+    const base = await signInToBusiness(page, "owner@maple.example.com");
+    await page.goto(`${base}/schedule?loc=all`);
+    await page.getByTestId("schedule-grid").getByRole("button", { name: /^Add shift for Emma Server/ }).first().click();
+    await expect(page.getByTestId("quick-shift")).toBeVisible();
+    await scanOpen(page, "quick view");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Copy week" }).click();
+    await expect(page.getByTestId("copy-count")).not.toHaveText("Counting shifts…");
+    await scanOpen(page, "copy week");
+  });
+
   test("signed-out pages", async ({ page }) => {
     await scan(page, "/sign-in");
     await scan(page, "/offline");

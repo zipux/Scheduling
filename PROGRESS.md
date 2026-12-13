@@ -217,3 +217,27 @@ All four Blocked items and both review items are decided and applied (DECISIONS.
 - The accessibility check is automated (axe + touch targets + a keyboard skip-link test). A manual screen-reader walk-through on a real phone has not been done.
 
 **Next:** all nine phases are complete. Next steps: the owner's review, then a supervised deployment (README §5).
+
+## Schedule: click a cell to schedule someone (2026-12-06)
+
+Built from the owner's chosen design (canvas option B2): see DECISIONS.md, last seven entries.
+
+**What works**
+- Desktop grid: clicking a person's cell opens a quick view with suggested hours (last week's shift, saved shifts, availability), editable times and role, live warnings including the minimum-daily-pay note, "Same hours on" other days, and "Save, then Tuesday" / "Save, then Aisha" (Enter). The trash icon deletes. "Full details" opens the full editor with a side panel, and "Back to quick view" returns.
+- Empty cells show availability and time off, with a legend.
+- "Copy week" popover with a month calendar, quick picks, fill/replace mode and a dry-run count. "Clear week" with a confirmation. Both have Undo in the toast.
+
+**Tests**
+- Unit: +9 (`tests/unit/shift-suggestions.test.ts`). Integration: +11 (`tests/integration/schedule-bulk.test.ts`): batch save is all-or-nothing, fill/replace copy, dry run, undo, clear-week notifications cancelled by undo, tenant scoping, planning data. E2E: the copy test was rewritten for the new popover with clear/undo, a new quick-view test was added, and an axe scan now covers both popovers.
+- Full run: typecheck and lint clean. Unit 208 passed. Integration 162 passed, 1 failed. E2E 94 passed, 6 failed, 14 skipped (one of the failures, `onboarding › owner manages roles`, was flaky and passed on rerun).
+- The other failures predate this change and depend on the date:
+  - `tests/integration/schedule.test.ts › .ics feed`: the October 2026 fixtures are now older than the feed's 30-day window.
+  - `tests/e2e/schedule.spec.ts › employees get My shifts` and `tests/e2e/requests.spec.ts › a cook sees only shifts they're eligible for`: on a Sunday the seed has no upcoming published shift, because only the current week is published.
+  - `tests/e2e/settings.spec.ts › owner gives an employee a raise`: it expects "starts 2026-12-01", hard-coded, and that date has passed.
+
+## Date-dependent tests fixed (2026-12-13)
+
+The four tests listed above no longer depend on the day they run:
+- `.ics` feed: shifts are created relative to today. The test now also checks that drafts and shifts older than 30 days are left out.
+- My shifts and eligible shifts: the seed publishes each person's first shift of next week (see DECISIONS.md).
+- Raise: the effective date is always 30 days ahead.
