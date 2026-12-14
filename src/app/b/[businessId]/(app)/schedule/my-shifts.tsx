@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { formatInTimeZone } from "date-fns-tz";
+import { showRange } from "@/lib/time";
 import { CalendarDays } from "lucide-react";
 import type { BusinessContext } from "@/server/auth/context";
 import { myUpcomingShifts } from "@/server/services/schedule";
@@ -37,7 +38,7 @@ export async function MyShifts({ ctx, businessId, hasFeed }: { ctx: BusinessCont
                 <span className="min-w-0 flex-1">
                   <span className="block font-medium">{formatInTimeZone(s.startsAt, tz, "EEE d MMM")}</span>
                   <span className="block tabular-nums">
-                    {formatInTimeZone(s.startsAt, tz, "HH:mm")}–{formatInTimeZone(s.endsAt, tz, "HH:mm")}
+                    {showRange(s.startsAt, s.endsAt, tz)}
                     {s.breakMinutes > 0 && <span className="text-sm text-muted-foreground"> · {t("breakShort", { minutes: s.breakMinutes })}</span>}
                   </span>
                   <span className="block text-sm text-muted-foreground">

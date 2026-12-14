@@ -241,3 +241,13 @@ The four tests listed above no longer depend on the day they run:
 - `.ics` feed: shifts are created relative to today. The test now also checks that drafts and shifts older than 30 days are left out.
 - My shifts and eligible shifts: the seed publishes each person's first shift of next week (see DECISIONS.md).
 - Raise: the effective date is always 30 days ahead.
+
+## Schedule: movable shift windows, times first, names link to People (2026-12-13)
+
+- The quick view and the full editor can be dragged by their header (`src/components/app/use-drag-panel.ts`), with start and end at the top of both.
+- Clicking a name in the desktop grid opens that person's page under People.
+
+## Contact details can be changed, and the 12-hour clock (2026-12-13)
+
+- Phone, address and emergency contact can be changed after onboarding: by the person on Account → My details, and on their page under People by themselves or a manager senior to them. This was missing from Phase 2 (§10 Account, §3 `employees.edit`).
+- Every time is shown on the 12-hour clock, and on computers the time boxes are 12-hour too (`src/lib/clock-format.ts`, `src/components/app/time-input.tsx`).

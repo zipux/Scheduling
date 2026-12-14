@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { formatInTimeZone } from "date-fns-tz";
+import { CLOCK } from "@/lib/clock-format";
 import { hasPermission, requireBusinessPage } from "@/server/auth/context";
 import { periodFor, timesheetDetail } from "@/server/services/timesheets";
 import { formatCents } from "@/lib/money";
@@ -127,7 +128,7 @@ export default async function TimesheetDetailPage({ params, searchParams }: Page
                     .filter((e) => day.entryIds.includes(e.id))
                     .map((e) => (
                       <li key={e.id} className="tabular-nums">
-                        {e.clockIn ? formatInTimeZone(e.clockIn, e.tz, "HH:mm") : "?"}–{e.clockOut ? formatInTimeZone(e.clockOut, e.tz, "HH:mm") : "?"}
+                        {e.clockIn ? formatInTimeZone(e.clockIn, e.tz, CLOCK) : "?"}–{e.clockOut ? formatInTimeZone(e.clockOut, e.tz, CLOCK) : "?"}
                         {e.breaks.length > 0 && ` · ${t("breakCount", { count: e.breaks.length })}`}
                         {e.flags.filter((f) => !f.resolved).map((f) => ` · ${tc(`flags.${f.type}`)}`)}
                       </li>

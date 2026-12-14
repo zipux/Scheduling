@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { formatInTimeZone } from "date-fns-tz";
+import { showRange } from "@/lib/time";
+import { CLOCK } from "@/lib/clock-format";
 import { activeMemberships, hasPermission, requireBusinessPage } from "@/server/auth/context";
 import { clockStatus } from "@/server/services/clock";
 import { myEntries } from "@/server/services/time-corrections";
@@ -27,7 +29,7 @@ export default async function ClockPage({ params }: PageProps<"/b/[businessId]/c
     myUpcomingShifts(ctx, 2),
     activeMemberships(ctx.userId),
   ]);
-  const fmt = (d: Date, f = "EEE d MMM HH:mm") => formatInTimeZone(d, tz, f);
+  const fmt = (d: Date, f = `EEE d MMM ${CLOCK}`) => formatInTimeZone(d, tz, f);
   const next = upcoming[0];
   const open = status.open;
 
@@ -66,7 +68,7 @@ export default async function ClockPage({ params }: PageProps<"/b/[businessId]/c
         state={{
           clockedIn: !!open,
           onBreak: status.onBreak,
-          since: open?.clockIn ? fmt(open.clockIn, "HH:mm") : null,
+          since: open?.clockIn ? fmt(open.clockIn, CLOCK) : null,
           needsPreviousFinish: status.needsPreviousFinish
             ? {
                 entryId: status.needsPreviousFinish.entryId,
@@ -76,7 +78,7 @@ export default async function ClockPage({ params }: PageProps<"/b/[businessId]/c
               }
             : null,
           staleAnswered: status.staleAnswered,
-          nextShiftLabel: next ? `${fmt(next.startsAt)}–${formatInTimeZone(next.endsAt, next.location.timezone, "HH:mm")} · ${next.location.name}` : null,
+          nextShiftLabel: next ? `${formatInTimeZone(next.startsAt, next.location.timezone, "EEE d MMM")} ${showRange(next.startsAt, next.endsAt, next.location.timezone)} · ${next.location.name}` : null,
         }}
       />
       <section className="mt-8 space-y-3">
@@ -91,7 +93,7 @@ export default async function ClockPage({ params }: PageProps<"/b/[businessId]/c
                 <li key={e.id} className="space-y-1 px-4 py-3 text-sm">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="min-w-0 flex-1 tabular-nums">
-                      {e.clockIn ? fmt(e.clockIn) : t("noClockIn")} → {e.clockOut ? fmt(e.clockOut, "HH:mm") : t("open")}
+                      {e.clockIn ? fmt(e.clockIn) : t("noClockIn")} → {e.clockOut ? fmt(e.clockOut, CLOCK) : t("open")}
                       <span className="text-muted-foreground"> · {e.location.name}</span>
                     </span>
                     {unresolved.map((f) => (
@@ -102,7 +104,7 @@ export default async function ClockPage({ params }: PageProps<"/b/[businessId]/c
                   </div>
                   {e.breaks.length > 0 && (
                     <p className="text-muted-foreground">
-                      {t("breaks")}: {e.breaks.map((b) => `${fmt(b.startsAt, "HH:mm")}–${b.endsAt ? fmt(b.endsAt, "HH:mm") : "…"}`).join(", ")}
+                      {t("breaks")}: {e.breaks.map((b) => `${fmt(b.startsAt, CLOCK)}–${b.endsAt ? fmt(b.endsAt, CLOCK) : "…"}`).join(", ")}
                     </p>
                   )}
                   <div className="flex flex-wrap gap-2">

@@ -46,6 +46,8 @@ export interface BoardData {
   holidays: { date: string; name: string; isStatutory: boolean }[];
   canEdit: boolean;
   canPublish: boolean;
+  /** Names link to the person's page under People, for those who can open it. */
+  canOpenPeople: boolean;
   wages: null | {
     currency: string;
     byDay: Record<string, number>;

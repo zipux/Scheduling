@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { formatInTimeZone } from "date-fns-tz";
+import { CLOCK } from "@/lib/clock-format";
 import { hasPermission, requireBusinessPage } from "@/server/auth/context";
 import { PageHeader } from "@/components/app/page-header";
 import { ActionButton } from "@/components/app/action-button";
@@ -15,7 +16,7 @@ export default async function KiosksPage({ params }: PageProps<"/b/[businessId]/
   const t = await getTranslations("settings.kiosks");
   const devices = await ctx.db.kioskDevice.findMany({ orderBy: [{ revokedAt: "asc" }, { createdAt: "desc" }] });
   const locations = new Map((await ctx.db.location.findMany()).map((l) => [l.id, l.name]));
-  const fmt = (d: Date | null) => (d ? formatInTimeZone(d, ctx.business.timezone, "d MMM yyyy HH:mm") : t("never"));
+  const fmt = (d: Date | null) => (d ? formatInTimeZone(d, ctx.business.timezone, `d MMM yyyy ${CLOCK}`) : t("never"));
   return (
     <>
       <PageHeader

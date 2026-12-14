@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { formatInTimeZone } from "date-fns-tz";
+import { CLOCK } from "@/lib/clock-format";
 import { requireUser } from "@/server/auth/context";
 import { myHoursAcrossBusinesses } from "@/server/auth/memberships";
 
@@ -30,7 +31,7 @@ export default async function AllMyHoursPage() {
               <span className="min-w-0 flex-1">
                 <span className="block font-medium">{e.businessName}</span>
                 <span className="block tabular-nums text-muted-foreground">
-                  {e.clockIn ? formatInTimeZone(e.clockIn, tz, "EEE d MMM HH:mm") : "—"} → {e.clockOut ? formatInTimeZone(e.clockOut, tz, "HH:mm") : t("open")} · {e.location.name}
+                  {e.clockIn ? formatInTimeZone(e.clockIn, tz, `EEE d MMM ${CLOCK}`) : "—"} → {e.clockOut ? formatInTimeZone(e.clockOut, tz, CLOCK) : t("open")} · {e.location.name}
                 </span>
               </span>
               <span className="tabular-nums">{h === null ? "—" : `${h.toFixed(2)} h`}</span>

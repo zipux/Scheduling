@@ -12,6 +12,9 @@ import { NotificationPrefs } from "./notification-prefs";
 import { formatInTimeZone } from "date-fns-tz";
 import { deletionRequestedAt } from "@/server/platform/account-deletion";
 import { DeleteAccount } from "./delete-account";
+import { ContactForm } from "@/components/app/contact-form";
+import { contactValues } from "@/server/services/profile";
+import { updateMyContactAction } from "./actions";
 
 export async function generateMetadata() {
   const t = await getTranslations("nav");
@@ -24,10 +27,18 @@ export default async function AccountPage({ params }: PageProps<"/b/[businessId]
   const t = await getTranslations("account");
   const tn = await getTranslations("notifications");
   const memberships = await activeMemberships(ctx.userId);
+  const profile = await ctx.db.employeeProfile.findUnique({ where: { membershipId: ctx.membership.id } });
   const deletionAt = await deletionRequestedAt(ctx.userId);
   return (
     <>
       <PageHeader title={t("title")} />
+      {profile && (
+        <section className="mb-8 max-w-md space-y-3">
+          <h2 className="font-medium">{t("myDetails")}</h2>
+          <p className="text-sm text-muted-foreground">{t("myDetailsHint", { business: ctx.business.name })}</p>
+          <ContactForm own values={contactValues(profile)} save={updateMyContactAction.bind(null, businessId)} />
+        </section>
+      )}
       <section className="mb-8 max-w-md space-y-3">
         <h2 className="font-medium">{t("changePin")}</h2>
         <p className="text-sm text-muted-foreground">{t("changePinHint", { business: ctx.business.name })}</p>

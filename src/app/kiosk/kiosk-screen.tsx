@@ -21,7 +21,7 @@ function Clock() {
       clearInterval(id);
     };
   }, []);
-  return <span className="tabular-nums">{now ? now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</span>;
+  return <span className="tabular-nums">{now ? now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true }) : ""}</span>;
 }
 
 /** Shared tablet at the location: tap your name, enter your PIN, punch (§7.1). */

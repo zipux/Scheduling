@@ -1,4 +1,5 @@
 import { formatInTimeZone } from "date-fns-tz";
+import { showPlannedTime } from "@/lib/time";
 
 /** A shift as the employee sees it, for before → after notifications (§9.1). */
 export interface ShiftView {
@@ -16,7 +17,7 @@ export type ShiftChange =
   | { kind: "changed"; before: ShiftView; after: ShiftView };
 
 const fmtDay = (v: ShiftView) => formatInTimeZone(new Date(v.startsAt), v.tz, "EEE d MMM");
-const fmtTime = (iso: string, tz: string) => formatInTimeZone(new Date(iso), tz, "HH:mm");
+const fmtTime = (iso: string, tz: string) => showPlannedTime(new Date(iso), tz);
 const range = (v: ShiftView) => `${fmtTime(v.startsAt, v.tz)}–${fmtTime(v.endsAt, v.tz)}`;
 
 export function diffShift(before: ShiftView | null, after: ShiftView | null): ShiftChange | null {
@@ -47,7 +48,7 @@ export function describeChange(c: ShiftChange): string {
   return `${fmtDay(b)}: ${parts.join(", ")}`;
 }
 
-/** "Your week of 5 Oct changed: Tue 17:00→17:15, Thu shift added." */
+/** "Your week of 5 Oct changed: Tue 5 PM→5:15 PM, Thu shift added." */
 export function summarizeWeek(weekStartLabel: string, changes: ShiftChange[]): string {
   return `Your week of ${weekStartLabel} changed: ${changes.map(describeChange).join("; ")}.`;
 }

@@ -14,7 +14,7 @@ import { entryHistoryAction, requestCorrectionAction } from "./actions";
 
 type Audit = { id: string; action: string; reason: string; at: string; before: unknown; after: unknown };
 
-const fmt = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "—");
+const fmt = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short", hour12: true }) : "—");
 
 /** An employee can see the full edit history of their own entries (§7.4). */
 export function HistoryButton({ businessId, entryId }: { businessId: string; entryId: string }) {
@@ -60,7 +60,7 @@ export function HistoryButton({ businessId, entryId }: { businessId: string; ent
   );
 }
 
-/** "I forgot to clock out at 22:00" → a correction request to approvers; never a punch. */
+/** "I forgot to clock out at 10 PM" → a correction request to approvers; never a punch. */
 export function CorrectionForm({ businessId, entryId, date }: { businessId: string; entryId: string | null; date: string }) {
   const t = useTranslations("clock");
   const router = useRouter();

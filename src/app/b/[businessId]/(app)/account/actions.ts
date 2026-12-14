@@ -4,9 +4,13 @@ import { revalidatePath } from "next/cache";
 import { businessAction, toResult, type ActionResult } from "@/server/action";
 import { ForbiddenError, getSession } from "@/server/auth/context";
 import { cancelAccountDeletion, requestAccountDeletion } from "@/server/platform/account-deletion";
-import { changePin, changePinSchema } from "@/server/services/profile";
+import { changePin, changePinSchema, contactSchema, updateOwnContact } from "@/server/services/profile";
 
 export const changePinAction = businessAction(changePinSchema, changePin);
+
+export const updateMyContactAction = businessAction(contactSchema, async (ctx, i): Promise<undefined> => {
+  await updateOwnContact(ctx, i);
+});
 
 async function signedInUserId() {
   const session = await getSession();

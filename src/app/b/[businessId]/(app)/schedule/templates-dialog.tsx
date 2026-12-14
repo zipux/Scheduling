@@ -11,6 +11,7 @@ import { NativeSelect } from "@/components/app/native-select";
 import { TextField } from "@/components/app/form-fields";
 import { useAction } from "@/components/app/use-action";
 import { createTemplateAction, deleteTemplateAction } from "./actions";
+import { clockRange } from "@/lib/clock-format";
 import type { BoardData } from "./types";
 
 export function TemplatesDialog({ data, onClose }: { data: BoardData; onClose: () => void }) {
@@ -31,7 +32,7 @@ export function TemplatesDialog({ data, onClose }: { data: BoardData; onClose: (
             {data.templates.map((tp) => (
               <li key={tp.id} className="flex items-center gap-2 px-3 py-2 text-sm">
                 <span className="flex-1">
-                  <span className="font-medium">{tp.name}</span> · {tp.start}–{tp.end}
+                  <span className="font-medium">{tp.name}</span> · {clockRange(tp.start, tp.end)}
                 </span>
                 <Button
                   size="icon-sm"

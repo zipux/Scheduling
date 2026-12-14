@@ -17,6 +17,7 @@ import { Clock } from "lucide-react";
 import { resolveConflictAction } from "./requests/actions";
 import { warningText } from "@/components/app/warning-text";
 import { formatInTimeZone } from "date-fns-tz";
+import { showPlannedTime, showRange } from "@/lib/time";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { PageHeader } from "@/components/app/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -75,7 +76,7 @@ export default async function DashboardPage({ params }: PageProps<"/b/[businessI
               <>
                 <span className="block font-medium">
                   {formatInTimeZone(next.startsAt, next.location.timezone, "EEE d MMM")} ·{" "}
-                  {formatInTimeZone(next.startsAt, next.location.timezone, "HH:mm")}–{formatInTimeZone(next.endsAt, next.location.timezone, "HH:mm")}
+                  {showRange(next.startsAt, next.endsAt, next.location.timezone)}
                 </span>
                 <span className="block text-muted-foreground">{[next.position?.name, next.location.name].filter(Boolean).join(" · ")}</span>
               </>
@@ -157,7 +158,7 @@ export default async function DashboardPage({ params }: PageProps<"/b/[businessI
                 {conflicts.map(({ conflict, shift }) => (
                   <li key={conflict.id} className="rounded-md border p-2">
                     <p className="font-medium">
-                      {formatInTimeZone(shift.startsAt, shift.location.timezone, "EEE d MMM HH:mm")}–{formatInTimeZone(shift.endsAt, shift.location.timezone, "HH:mm")} ·{" "}
+                      {formatInTimeZone(shift.startsAt, shift.location.timezone, "EEE d MMM")} {showRange(shift.startsAt, shift.endsAt, shift.location.timezone)} ·{" "}
                       {shift.membership?.displayName ?? shift.membership?.user.name} · {shift.location.name}
                     </p>
                     <p className="text-amber-800 dark:text-amber-300">{conflict.reason}</p>
@@ -190,7 +191,7 @@ export default async function DashboardPage({ params }: PageProps<"/b/[businessI
                   {shiftWarnings.slice(0, 6).map(({ shift, warnings }) => (
                     <li key={shift.id}>
                       <span className="font-medium">
-                        {formatInTimeZone(shift.startsAt, shift.location.timezone, "EEE d MMM HH:mm")} ·{" "}
+                        {formatInTimeZone(shift.startsAt, shift.location.timezone, "EEE d MMM")} {showPlannedTime(shift.startsAt, shift.location.timezone)} ·{" "}
                         {shift.membership?.displayName ?? shift.membership?.user.name}
                       </span>
                       <ul className="list-disc pl-5 text-amber-800 dark:text-amber-300">

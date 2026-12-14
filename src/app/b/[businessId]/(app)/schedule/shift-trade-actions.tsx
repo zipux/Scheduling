@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAction } from "@/components/app/use-action";
+import { clockRange } from "@/lib/clock-format";
 import { dropShiftAction, proposeSwapAction, swapCandidatesAction } from "../requests/actions";
 
 type Candidate = { id: string; who: string; date: string; start: string; end: string; position: string | null; location: string };
@@ -53,7 +54,7 @@ export function ShiftTradeActions({ businessId, shiftId, pending }: { businessId
                   <span className="flex-1">
                     <span className="block font-medium">{c.who}</span>
                     <span className="block text-muted-foreground">
-                      {c.date} {c.start}–{c.end} · {[c.position, c.location].filter(Boolean).join(" · ")}
+                      {c.date} {clockRange(c.start, c.end)} · {[c.position, c.location].filter(Boolean).join(" · ")}
                     </span>
                   </span>
                   <Button

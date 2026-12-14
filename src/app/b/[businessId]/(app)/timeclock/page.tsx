@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { formatInTimeZone } from "date-fns-tz";
+import { CLOCK } from "@/lib/clock-format";
 import { accessibleLocationIds, hasPermission, requireBusinessPage } from "@/server/auth/context";
 import { raiseMissingClockOuts } from "@/server/services/clock";
 import { pendingCorrections, unresolvedTime, workingNow } from "@/server/services/time-corrections";
@@ -27,7 +28,7 @@ export default async function TimeClockReviewPage({ params }: PageProps<"/b/[bus
     ctx.db.membership.findMany({ where: { status: "active", accessRevokedAt: null, NOT: { id: ctx.membership.id } }, include: { user: { select: { name: true } }, role: true }, orderBy: { createdAt: "asc" } }),
   ]);
   const junior = people.filter((p) => ctx.actor.isOwner || p.role.rank > ctx.actor.rank);
-  const fmt = (d: Date | null, tz: string, f = "EEE d MMM HH:mm") => (d ? formatInTimeZone(d, tz, f) : "—");
+  const fmt = (d: Date | null, tz: string, f = `EEE d MMM ${CLOCK}`) => (d ? formatInTimeZone(d, tz, f) : "—");
   const iso = (d: Date | null) => d?.toISOString() ?? null;
 
   return (
@@ -44,7 +45,7 @@ export default async function TimeClockReviewPage({ params }: PageProps<"/b/[bus
                 <li key={w.entry.id} className="flex items-center gap-2 px-4 py-2">
                   <span className="flex-1 font-medium">{w.name}</span>
                   <span className="text-muted-foreground">
-                    {t("since", { time: fmt(w.entry.clockIn, w.entry.location.timezone, "HH:mm") })} · {w.entry.location.name}
+                    {t("since", { time: fmt(w.entry.clockIn, w.entry.location.timezone, CLOCK) })} · {w.entry.location.name}
                   </span>
                   {w.onBreak && <Badge variant="outline">{tc("onBreak")}</Badge>}
                 </li>
@@ -79,7 +80,7 @@ export default async function TimeClockReviewPage({ params }: PageProps<"/b/[bus
                       <span className="min-w-0 flex-1">
                         <span className="block font-medium">{person?.displayName ?? person?.user.name}</span>
                         <span className="block tabular-nums">
-                          {fmt(entry.clockIn, tz)} → {entry.clockOut ? fmt(entry.clockOut, tz, "HH:mm") : tc("open")} · {entry.location.name}
+                          {fmt(entry.clockIn, tz)} → {entry.clockOut ? fmt(entry.clockOut, tz, CLOCK) : tc("open")} · {entry.location.name}
                         </span>
                       </span>
                     </div>

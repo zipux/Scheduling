@@ -107,7 +107,7 @@ describe("publishing and notifications (§5, §9.1)", () => {
     expect(who.has(emp2)).toBe(false);
     const flushed = await flushBusinessNotifications(A.business.id, later());
     const mine = flushed.find((f) => f.membershipId === emp1)!;
-    expect(mine.body).toContain("Tue 20 Oct shift added: 17:00–23:00 at Main");
+    expect(mine.body).toContain("Tue 20 Oct shift added: 5 PM–11 PM at Main");
   });
 
   it("editing a published shift sends a before → after diff, collapsed into one message", async () => {
@@ -118,7 +118,7 @@ describe("publishing and notifications (§5, §9.1)", () => {
     const pending = await db.notification.findMany({ where: { businessId: A.business.id, membershipId: emp1, flushAfter: { not: null } } });
     expect(pending).toHaveLength(1);
     const [msg] = await flushBusinessNotifications(A.business.id, later());
-    expect(msg.body).toBe("Your week of 19 Oct changed: Tue 20 Oct: start 17:00→17:15, end 23:00→23:30.");
+    expect(msg.body).toBe("Your week of 19 Oct changed: Tue 20 Oct: start 5 PM→5:15 PM, end 11 PM→11:30 PM.");
   });
 
   it("a change that is undone before the batch flushes sends nothing", async () => {
@@ -134,8 +134,8 @@ describe("publishing and notifications (§5, §9.1)", () => {
     const s = await db.shift.findFirstOrThrow({ where: { businessId: A.business.id, membershipId: emp1, status: "published" } });
     await moveShift(ctx, s.id, { date: "2026-10-20", membershipId: emp2 });
     const out = await flushBusinessNotifications(A.business.id, later());
-    expect(out.find((o) => o.membershipId === emp1)?.body).toContain("shift removed (was 17:15–23:30 at Main)");
-    expect(out.find((o) => o.membershipId === emp2)?.body).toContain("shift added: 17:15–23:30 at Main");
+    expect(out.find((o) => o.membershipId === emp1)?.body).toContain("shift removed (was 5:15 PM–11:30 PM at Main)");
+    expect(out.find((o) => o.membershipId === emp2)?.body).toContain("shift added: 5:15 PM–11:30 PM at Main");
   });
 
   it("deleting a published shift soft-deletes it and notifies", async () => {

@@ -1,4 +1,5 @@
 import type { ScheduleWarning } from "@/lib/schedule-warnings";
+import { shortClock } from "@/lib/clock-format";
 
 type T = (key: string, values?: Record<string, string | number>) => string;
 
@@ -9,7 +10,7 @@ export function warningText(t: T, w: ScheduleWarning): string {
   const p = w.params;
   switch (w.type) {
     case "UNAVAILABLE":
-      return p.reason === "hours" ? t("unavailableHours", { from: hhmm(Number(p.from)), to: hhmm(Number(p.to)) }) : t("unavailableDay");
+      return p.reason === "hours" ? t("unavailableHours", { from: shortClock(hhmm(Number(p.from))), to: shortClock(hhmm(Number(p.to))) }) : t("unavailableDay");
     case "TIME_OFF":
       return t("timeOff");
     case "OVERLAP":

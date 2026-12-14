@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { expectNoHorizontalScroll, isMobile, signInToBusiness } from "./helpers";
 
 function mondayOf(d: Date) {
@@ -111,6 +111,8 @@ test.describe("Phase 4 — scheduling", () => {
     await expect(page.getByRole("heading", { name: "Schedule", exact: true })).toBeVisible();
     await expect(page.getByTestId("scheduled-wages")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Add shift", exact: true })).toHaveCount(0);
+    // Coworkers' pages are for managers, so their names aren't links.
+    await expect(page.getByTestId("schedule-grid").locator('a[href*="/people/"]')).toHaveCount(0);
     await expect(page.getByText("Draft", { exact: true })).toHaveCount(0);
   });
 
@@ -134,17 +136,17 @@ test.describe("Phase 4 — scheduling", () => {
     await pop.getByRole("button", { name: /^Add \d+ shifts?$/ }).click();
     await expect(page.getByText(/Copied \d+ shifts?\./)).toBeVisible();
     const emma = page.getByTestId("schedule-grid").getByRole("row", { name: /Emma Server/ });
-    await expect(emma).toContainText("09:00–17:00");
+    await expect(emma).toContainText("9 AM–5 PM");
 
     // Clear week asks first, then offers Undo.
     await page.getByRole("button", { name: "Clear week" }).click();
     const confirm = page.getByRole("dialog");
     await expect(confirm).toContainText("You can undo it straight after.");
     await confirm.getByRole("button", { name: /^Remove \d+ shifts?$/ }).click();
-    await expect(emma).not.toContainText("09:00–17:00");
+    await expect(emma).not.toContainText("9 AM–5 PM");
     await page.locator("[data-sonner-toast]").filter({ hasText: /Removed \d+ shifts?\./ }).getByRole("button", { name: "Undo" }).click();
     await expect(page.getByText("Undone.")).toBeVisible();
-    await expect(emma).toContainText("09:00–17:00");
+    await expect(emma).toContainText("9 AM–5 PM");
   });
 
   test("click a cell: suggested hours from availability, same hours on another day, save then the next day", async ({ page }, info) => {
@@ -155,20 +157,24 @@ test.describe("Phase 4 — scheduling", () => {
     const grid = page.getByTestId("schedule-grid");
     const liam = grid.getByRole("row", { name: /Liam Host/ });
     // Liam is only free 16:00–23:00 on weekdays: the empty cell says so.
-    await expect(liam).toContainText("Only 16–23");
+    await expect(liam).toContainText("Only 4 PM–11 PM");
 
     await liam.getByRole("button", { name: /^Add shift for Liam Host on Mon/ }).click();
     const pop = page.getByTestId("quick-shift");
     await expect(pop).toContainText("Liam Host · Monday");
-    await expect(pop.getByTestId("quick-availability")).toHaveText("Free 16:00–23:00");
-    await expect(pop.getByTestId("quick-suggestions")).toContainText("16:00–23:00");
-    await expect(pop.getByLabel("Start")).toHaveValue("16:00");
+    await expect(pop.getByTestId("quick-availability")).toHaveText("Free 4 PM–11 PM");
+    await expect(pop.getByTestId("quick-suggestions")).toContainText("4 PM–11 PM");
+    await expect(pop.getByLabel("Start")).toHaveValue("4:00 PM");
 
     // Running past their hours warns, but never blocks.
     await pop.getByLabel("End").fill("23:30");
-    await expect(pop.getByTestId("quick-warnings")).toContainText("Outside availability (16:00–23:00)");
-    await pop.getByLabel("Start").fill("17:00");
-    await pop.getByLabel("End").fill("22:00");
+    await expect(pop.getByTestId("quick-warnings")).toContainText("Outside availability (4 PM–11 PM)");
+    // Typed the quick way: "5p", and "10" staying in the evening as the field was.
+    await pop.getByLabel("Start").fill("5p");
+    await pop.getByLabel("End").fill("10");
+    await pop.getByLabel("End").blur();
+    await expect(pop.getByLabel("Start")).toHaveValue("5:00 PM");
+    await expect(pop.getByLabel("End")).toHaveValue("10:00 PM");
     await expect(pop.getByTestId("quick-warnings")).toHaveCount(0);
     await expect(pop.getByTestId("quick-summary")).toContainText("5 h · Liam");
 
@@ -181,15 +187,79 @@ test.describe("Phase 4 — scheduling", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("quick-shift")).toHaveCount(0);
     await expect(liam.getByTestId("shift-chip")).toHaveCount(2);
-    await expect(liam).toContainText("17:00–22:00");
+    await expect(liam).toContainText("5 PM–10 PM");
 
     // Clicking the shift opens it again, and Full details opens the full editor with the same values.
     await liam.getByTestId("shift-chip").first().click();
     await page.getByTestId("quick-shift").getByRole("button", { name: "Full details" }).click();
     const full = page.getByRole("dialog");
-    await expect(full.getByLabel("Start")).toHaveValue("17:00");
+    await expect(full.getByLabel("Start")).toHaveValue("5:00 PM");
     await expect(full.getByTestId("person-panel")).toContainText(/10 h (of \d+ h )?this week/);
     await full.getByRole("button", { name: "Back to quick view" }).click();
     await expect(page.getByTestId("quick-shift")).toContainText("Liam Host · Monday");
+  });
+
+  test("the shift windows have the times on top and can be dragged out of the way", async ({ page }, info) => {
+    test.skip(info.project.name !== "desktop", "dragging is for larger screens");
+    const base = await signInToBusiness(page, "owner@maple.example.com");
+    await openSchedule(page, base, `?week=${addDays(mondayOf(new Date()), 7 * 8)}&loc=all`);
+
+    /** Drags a window by its header and checks its top-left corner moved as far as the pointer. */
+    async function drag(panel: Locator, dx: number, dy: number) {
+      const handle = (await panel.getByTestId("drag-handle").boundingBox())!;
+      const before = (await panel.boundingBox())!;
+      // By the grip on the left: just after a save, the toast covers the middle of the header.
+      const [x, y] = [handle.x + 20, handle.y + handle.height / 2];
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx / 2, y + dy / 2);
+      await page.mouse.move(x + dx, y + dy);
+      await page.mouse.up();
+      await expect
+        .poll(async () => {
+          const after = (await panel.boundingBox())!;
+          return [Math.round(after.x - before.x), Math.round(after.y - before.y)];
+        })
+        .toEqual([dx, dy]);
+    }
+    const top = async (l: Locator) => (await l.boundingBox())!.y;
+
+    const liam = page.getByTestId("schedule-grid").getByRole("row", { name: /Liam Host/ });
+    await liam.getByRole("button", { name: /^Add shift for Liam Host on Mon/ }).click();
+    const pop = page.getByTestId("quick-shift");
+    await expect(pop.getByLabel("Start")).toBeFocused();
+    expect(await top(pop.getByLabel("Start"))).toBeLessThan(await top(pop.getByTestId("quick-suggestions")));
+    await page.waitForTimeout(300); // the opening animation
+    await drag(pop, 120, 40);
+    // Typing carries on where it was.
+    await expect(pop.getByLabel("Start")).toBeFocused();
+
+    // It stays where it was put while moving on to the next day.
+    const placed = (await pop.boundingBox())!;
+    await pop.getByRole("group", { name: "After saving, go to" }).getByRole("button", { name: /Next day/ }).click();
+    await pop.getByRole("button", { name: "Save, then Tuesday" }).click();
+    await expect(pop).toContainText("Liam Host · Tuesday");
+    await page.waitForTimeout(300);
+    const next = (await pop.boundingBox())!;
+    expect([Math.round(next.x), Math.round(next.y)]).toEqual([Math.round(placed.x), Math.round(placed.y)]);
+
+    await pop.getByRole("button", { name: "Full details" }).click();
+    const full = page.getByRole("dialog").filter({ hasText: "New shift" });
+    expect(await top(full.getByLabel("Start"))).toBeLessThan(await top(full.getByLabel("Date")));
+    await page.waitForTimeout(300);
+    await drag(full, -100, 20);
+    await full.getByRole("button", { name: "Cancel" }).click();
+    await expect(full).toHaveCount(0);
+  });
+
+  test("a name in the grid opens that person's page under People", async ({ page }, info) => {
+    test.skip(info.project.name !== "desktop", "the grid of names is on larger screens");
+    const base = await signInToBusiness(page, "manager@maple.example.com");
+    await openSchedule(page, base);
+    await page.getByTestId("schedule-grid").getByRole("link", { name: "Aisha Assistant" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Aisha Assistant" })).toBeVisible();
+    const opened = new URL(page.url()).pathname;
+    await page.goto(`${base}/people`);
+    await expect(page.getByTestId("member-list").getByRole("link", { name: /Aisha Assistant/ })).toHaveAttribute("href", opened);
   });
 });

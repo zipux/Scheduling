@@ -30,14 +30,21 @@ function pastDate(v: string) {
   return !Number.isNaN(d.getTime()) && d < new Date() && d.getUTCFullYear() >= 1900;
 }
 
-export const profileSchema = z
-  .object({
-    phone,
+/** What can be changed after onboarding. Date of birth can't: age rules depend on it. */
+const contactFields = z.object({
+  phone,
+  address: z.string().trim().min(5, "Enter the full address").max(300),
+  emergencyContactName: z.string().trim().min(1, "Enter a name").max(120),
+  emergencyContactRelation: z.string().trim().min(1, "Enter the relationship").max(60),
+  emergencyContactPhone: phone,
+});
+/** Only the fields being changed are sent. */
+export const contactSchema = contactFields.partial();
+export const memberContactSchema = contactSchema.extend({ membershipId: z.string().min(1) });
+
+export const profileSchema = contactFields
+  .extend({
     dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter your date of birth").refine(pastDate, "Enter a real date of birth"),
-    address: z.string().trim().min(5, "Enter your address").max(300),
-    emergencyContactName: z.string().trim().min(1, "Enter a name").max(120),
-    emergencyContactRelation: z.string().trim().min(1, "Enter the relationship").max(60),
-    emergencyContactPhone: phone,
     pin: z.string().regex(/^\d{4,6}$/, "Use 4 to 6 digits"),
     pinConfirm: z.string(),
   })
@@ -65,6 +72,56 @@ export async function completeProfile(ctx: BusinessContext, input: z.infer<typeo
     create: { membershipId: ctx.membership.id, ...data } as never,
     update: data,
   });
+}
+
+/** The editable details as form values. */
+export function contactValues(p: Partial<Record<keyof z.infer<typeof contactFields>, string | null>>) {
+  return {
+    phone: p.phone ?? "",
+    address: p.address ?? "",
+    emergencyContactName: p.emergencyContactName ?? "",
+    emergencyContactRelation: p.emergencyContactRelation ?? "",
+    emergencyContactPhone: p.emergencyContactPhone ?? "",
+  };
+}
+
+async function saveContact(ctx: BusinessContext, membershipId: string, input: z.infer<typeof contactSchema>) {
+  const profile = await ctx.db.employeeProfile.findUnique({ where: { membershipId } });
+  // Until then the details come from the person's own onboarding form.
+  if (!profile?.completedAt) throw new UserError("They haven't completed their profile yet.");
+  const changes = Object.fromEntries(
+    contactFields
+      .keyof()
+      .options.filter((f) => input[f] !== undefined && input[f] !== profile[f])
+      .map((f) => [f, input[f]]),
+  );
+  if (!Object.keys(changes).length) return;
+  await ctx.db.employeeProfile.update({ where: { membershipId }, data: changes });
+  // Which details changed, not what they are: the log must not become a second copy of private data.
+  await audit({
+    businessId: ctx.businessId,
+    actorUserId: ctx.userId,
+    action: "PROFILE_UPDATED",
+    targetType: "Membership",
+    targetId: membershipId,
+    data: { changed: Object.keys(changes) },
+  });
+}
+
+/** §10 Account: everyone keeps their own contact details up to date. */
+export async function updateOwnContact(ctx: BusinessContext, input: z.infer<typeof contactSchema>) {
+  await saveContact(ctx, ctx.membership.id, input);
+}
+
+/** From a person's page (§3.1 `employees.edit`): someone junior to you, or yourself, as on Account. */
+export async function updateMemberContact(ctx: BusinessContext, { membershipId, ...input }: z.infer<typeof memberContactSchema>) {
+  const target = await ctx.db.membership.findUnique({ where: { id: membershipId }, include: { role: true } });
+  if (!target) throw new UserError("Person not found.");
+  const self = target.id === ctx.membership.id;
+  if (!self && !canManagePerson(ctx.actor, { membershipId: target.id, rank: target.role.rank }, "employees.edit")) {
+    throw new UserError("You can only change details for people junior to you.");
+  }
+  await saveContact(ctx, membershipId, input);
 }
 
 /** First PIN after a manager reset — only allowed when no PIN is set. */

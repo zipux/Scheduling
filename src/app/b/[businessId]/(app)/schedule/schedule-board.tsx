@@ -10,7 +10,9 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { NativeSelect } from "@/components/app/native-select";
 import { useAction } from "@/components/app/use-action";
+import type { PanelPosition } from "@/components/app/use-drag-panel";
 import { warningText } from "@/components/app/warning-text";
+import { clockRange, shortClock } from "@/lib/clock-format";
 import { formatCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { moveShiftAction, publishWeekAction, saveLocationPreferenceAction } from "./actions";
@@ -71,7 +73,10 @@ function ShiftChip({
   const body = (
     <>
       <span className="flex items-center gap-1 font-medium tabular-nums">
-        {s.start}–{s.end}
+        <span>
+          <span className="whitespace-nowrap">{shortClock(s.start)}–</span>
+          <span className="inline-block whitespace-nowrap">{shortClock(s.end)}</span>
+        </span>
         {s.warnings.length > 0 && <TriangleAlert className="size-3.5 shrink-0 text-amber-600" aria-label={t("hasWarnings")} />}
       </span>
       {memberName && <span className="block truncate">{memberName}</span>}
@@ -130,6 +135,12 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
   const { pending, run } = useAction();
   const [editor, setEditor] = useState<(EditorSeed & { fromQuick?: boolean }) | null>(null);
   const [quick, setQuick] = useState<QuickTarget | null>(null);
+  // Once dragged, the quick view stays put through "Save, then next", until it's closed.
+  const [quickPosition, setQuickPosition] = useState<PanelPosition | null>(null);
+  const closeQuick = () => {
+    setQuick(null);
+    setQuickPosition(null);
+  };
   // Remembered per browser: some schedulers go across the week, others down the list.
   const direction: Direction = useSyncExternalStore(subscribeDirection, readDirection, () => "day");
   const chooseDirection = (d: Direction) => {
@@ -294,7 +305,15 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
             {rows.map((r) => (
               <tr key={r.id} className="border-t align-top">
                 <th scope="row" className="p-2 text-left font-normal">
-                  {r.id === OPEN ? <span className="text-muted-foreground italic">{r.name}</span> : r.name}
+                  {r.id === OPEN ? (
+                    <span className="text-muted-foreground italic">{r.name}</span>
+                  ) : data.canOpenPeople ? (
+                    <Link href={`/b/${data.businessId}/people/${r.id}`} className="underline-offset-4 hover:underline">
+                      {r.name}
+                    </Link>
+                  ) : (
+                    r.name
+                  )}
                 </th>
                 {data.days.map((d) => {
                   const cellKey = `${r.id}|${d}`;
@@ -409,11 +428,13 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
           data={data}
           target={quick}
           direction={direction}
+          placed={quickPosition}
+          onPlaced={setQuickPosition}
           onDirection={chooseDirection}
-          onClose={() => setQuick(null)}
+          onClose={closeQuick}
           onOpenCell={(memberId, date) => setQuick({ memberId, date })}
           onFullDetails={(target, draft) => {
-            setQuick(null);
+            closeQuick();
             setEditor({ shift: target.shift, date: target.date, membershipId: target.memberId, draft, fromQuick: true });
           }}
         />
@@ -454,7 +475,7 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
                 {weekWarnings.map((s) => (
                   <li key={s.id} className="rounded-md border p-2">
                     <span className="font-medium">
-                      {dayLabel(s.date)} {s.start}–{s.end} · {s.membershipId ? nameOf.get(s.membershipId) : t("openShift")}
+                      {dayLabel(s.date)} {clockRange(s.start, s.end)} · {s.membershipId ? nameOf.get(s.membershipId) : t("openShift")}
                     </span>
                     <ul className="list-disc pl-5 text-amber-900 dark:text-amber-200">
                       {s.warnings.map((w, i) => (

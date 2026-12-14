@@ -3,17 +3,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { ArrowDown, ArrowRight, Maximize2, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowDown, ArrowRight, GripVertical, Maximize2, Trash2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTitle } from "@/components/ui/popover";
 import { NativeSelect } from "@/components/app/native-select";
+import { TimeInput } from "@/components/app/time-input";
 import { useAction } from "@/components/app/use-action";
+import { dragHandleClass, useDragPanel, type PanelPosition } from "@/components/app/use-drag-panel";
 import { warningText } from "@/components/app/warning-text";
 import { shiftHours, type Suggestion } from "@/lib/shift-suggestions";
 import type { ScheduleWarning } from "@/lib/schedule-warnings";
+import { clockRange, shortClock } from "@/lib/clock-format";
 import { cn } from "@/lib/utils";
 import { createShiftsAction, deleteShiftAction, previewWarningsAction, updateShiftAction } from "./actions";
 import { dayStatus, defaultLocation, fmtHours, nextCell, paidOf, suggestionsFor, weekHours } from "./planning";
@@ -47,6 +49,8 @@ export function QuickShift({
   data,
   target,
   direction,
+  placed,
+  onPlaced,
   onDirection,
   onClose,
   onOpenCell,
@@ -55,6 +59,9 @@ export function QuickShift({
   data: BoardData;
   target: QuickTarget;
   direction: Direction;
+  /** Where the user dragged the panel; null keeps it beside the cell. */
+  placed: PanelPosition | null;
+  onPlaced: (pos: PanelPosition) => void;
   onDirection: (d: Direction) => void;
   onClose: () => void;
   onOpenCell: (memberId: string, date: string) => void;
@@ -66,6 +73,7 @@ export function QuickShift({
   const locale = useLocale();
   const router = useRouter();
   const { pending, run } = useAction();
+  const { position, panelRef, handleRef, handleProps } = useDragPanel(placed, onPlaced);
   const { memberId, date, shift } = target;
   const member = data.members.find((m) => m.id === memberId)!;
   const status = dayStatus(data, memberId, date);
@@ -183,18 +191,22 @@ export function QuickShift({
         anchor={() => document.querySelector(cellSelector(memberId, date))}
         side="right"
         align="start"
-        className="w-[400px] p-0"
+        ref={panelRef}
+        position={position}
+        className="flex w-[400px] flex-col overflow-hidden p-0"
         initialFocus={() => document.getElementById("qs-start")}
         data-testid="quick-shift"
       >
         <form
           noValidate
+          className="flex min-h-0 flex-col"
           onSubmit={(e) => {
             e.preventDefault();
             save(true);
           }}
         >
-          <div className="flex items-start gap-2 border-b p-3">
+          <div ref={handleRef} {...handleProps} title={ts("dragToMove")} className={cn("flex items-start gap-2 border-b p-3", dragHandleClass)} data-testid="drag-handle">
+            <GripVertical className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden />
             <div className="mr-auto min-w-0">
               <PopoverTitle className="truncate text-base">
                 {member.name} · {weekday(date)} {Number(date.slice(8))}
@@ -212,7 +224,7 @@ export function QuickShift({
                 {status.kind === "free"
                   ? t("freeAllDay")
                   : status.kind === "between"
-                    ? t("freeBetween", { from: status.from, to: status.to })
+                    ? t("freeBetween", { from: shortClock(status.from), to: shortClock(status.to) })
                     : status.kind === "unavailable"
                       ? t("unavailable")
                       : t("timeOff")}
@@ -241,7 +253,18 @@ export function QuickShift({
             )}
           </div>
 
-          <div className="space-y-3 p-3">
+          <div className="grid grid-cols-2 gap-2 px-3 pt-3">
+            <div className="space-y-1">
+              <Label htmlFor="qs-start">{ts("start")}</Label>
+              <TimeInput id="qs-start" value={v.start} onChange={(start) => setV((x) => ({ ...x, start }))} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="qs-end">{ts("end")}</Label>
+              <TimeInput id="qs-end" value={v.end} onChange={(end) => setV((x) => ({ ...x, end }))} />
+            </div>
+          </div>
+
+          <div className="min-h-0 space-y-3 overflow-y-auto p-3">
             {suggestions.length > 0 && (
               <div>
                 <p className="mb-1 text-xs font-medium text-muted-foreground">{t("suggested")}</p>
@@ -262,7 +285,7 @@ export function QuickShift({
                         >
                           <span className="flex items-baseline gap-2">
                             <span className="font-medium tabular-nums">
-                              {s.start}–{s.end}
+                              {clockRange(s.start, s.end)}
                             </span>
                             <span className="truncate text-muted-foreground">
                               {posName(s.positionId)} · {fmtHours(shiftHours(s))}h
@@ -282,17 +305,6 @@ export function QuickShift({
                 </ul>
               </div>
             )}
-
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
-                <Label htmlFor="qs-start">{ts("start")}</Label>
-                <Input id="qs-start" type="time" value={v.start} onChange={(e) => setV((x) => ({ ...x, start: e.target.value }))} />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="qs-end">{ts("end")}</Label>
-                <Input id="qs-end" type="time" value={v.end} onChange={(e) => setV((x) => ({ ...x, end: e.target.value }))} />
-              </div>
-            </div>
 
             {positionChoices.length > 0 && positionChoices.length <= 4 ? (
               <div role="group" aria-label={ts("position")} className="flex flex-wrap gap-1">

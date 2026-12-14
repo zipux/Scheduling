@@ -1,18 +1,9 @@
 import { shiftHours, suggestShifts, toTime, type DayAvailability, type Suggestion } from "@/lib/shift-suggestions";
+import { clockRange } from "@/lib/clock-format";
 import type { BoardData, BoardShift } from "./types";
 
 /** Hours as people say them: 3, 7.5, 2.25. */
 export const fmtHours = (h: number) => String(Math.round(h * 100) / 100);
-
-/** "11–14", "11:30–14" for the compact cell label. */
-export function shortRange(from: number, to: number) {
-  const f = (m: number) => {
-    const h = Math.floor(m / 60) % 24;
-    const mm = m % 60;
-    return mm ? `${h}:${String(mm).padStart(2, "0")}` : String(h);
-  };
-  return `${f(from)}–${f(to)}`;
-}
 
 export type DayStatus = { kind: "free" } | { kind: "between"; from: string; to: string; label: string } | { kind: "unavailable" } | { kind: "timeOff" };
 
@@ -22,7 +13,7 @@ export function dayStatus(data: BoardData, memberId: string, date: string): DayS
   if (p.timeOff[memberId]?.includes(date)) return { kind: "timeOff" };
   const a: DayAvailability | undefined = p.availability[memberId]?.[date];
   if (a?.kind === "unavailable") return { kind: "unavailable" };
-  if (a?.kind === "between") return { kind: "between", from: toTime(a.from), to: a.to >= 1440 ? "24:00" : toTime(a.to), label: shortRange(a.from, a.to) };
+  if (a?.kind === "between") return { kind: "between", from: toTime(a.from), to: a.to >= 1440 ? "24:00" : toTime(a.to), label: clockRange(toTime(a.from), toTime(a.to)) };
   return { kind: "free" };
 }
 

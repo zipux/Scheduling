@@ -3,7 +3,7 @@ import { ForbiddenError } from "@/server/auth/context";
 import { UserError } from "@/server/action";
 import { createRole, deleteRole, updateRole } from "@/server/services/roles";
 import { changeMemberRole, deactivateMember, reactivateMember } from "@/server/services/members";
-import { changePin, completeProfile, hashPin, resetPin } from "@/server/services/profile";
+import { changePin, completeProfile, contactSchema, hashPin, resetPin, updateMemberContact, updateOwnContact } from "@/server/services/profile";
 import { hashPassword } from "better-auth/crypto";
 import { addMember, ctxFor, db, makeBusiness } from "../support/fixtures";
 
@@ -148,5 +148,74 @@ describe("profile & PIN (§4.2, §7.1)", () => {
     expect((await db.employeeProfile.findUniqueOrThrow({ where: { membershipId: emp.membership.id } })).pinHmac).toBeNull();
     await expect(resetPin(await ctxFor(mgr.membership.id), A.owner.id)).rejects.toThrow(UserError);
     await expect(resetPin(await ctxFor(emp.membership.id), mgr.membership.id)).rejects.toThrow(UserError);
+  });
+});
+
+describe("contact details after onboarding (§10 Account, §3.1 employees.edit)", () => {
+  const details = {
+    phone: "+14165550100",
+    address: "1 First St, Toronto",
+    emergencyContactName: "Jo",
+    emergencyContactRelation: "Partner",
+    emergencyContactPhone: "+14165550101",
+  };
+  async function person(role: "employee" | "manager", name: string, completed = true) {
+    const { membership } = await addMember(A.business.id, A.roles[role].id, name);
+    await db.employeeProfile.update({ where: { membershipId: membership.id }, data: { ...details, completedAt: completed ? new Date() : null } });
+    return membership.id;
+  }
+  const profileOf = (membershipId: string) => db.employeeProfile.findUniqueOrThrow({ where: { membershipId } });
+  const logged = (targetId: string) => db.auditLog.findMany({ where: { businessId: A.business.id, action: "PROFILE_UPDATED", targetId } });
+
+  it("an employee changes their own address; nothing else moves, and the log names the field but not the address", async () => {
+    const id = await person("employee", "Mover");
+    await updateOwnContact(await ctxFor(id), contactSchema.parse({ address: "  22 New Ave, Toronto " }));
+    expect(await profileOf(id)).toMatchObject({ ...details, address: "22 New Ave, Toronto" });
+    const log = await logged(id);
+    expect(log.map((l) => l.data)).toEqual([{ changed: ["address"] }]);
+    expect(JSON.stringify(log)).not.toContain("New Ave");
+  });
+
+  it("a manager's phone fix doesn't undo the address the employee has just changed", async () => {
+    const id = await person("employee", "Both");
+    const mgr = await ctxFor(await person("manager", "Both's manager"));
+    await updateOwnContact(await ctxFor(id), { address: "33 Newer Rd, Toronto" });
+    await updateMemberContact(mgr, { membershipId: id, ...contactSchema.parse({ phone: "+1 (416) 555-0199" }) });
+    expect(await profileOf(id)).toMatchObject({ address: "33 Newer Rd, Toronto", phone: "+14165550199" });
+  });
+
+  it("saving without a real change writes nothing", async () => {
+    const id = await person("employee", "Same");
+    await updateOwnContact(await ctxFor(id), contactSchema.parse({ phone: "+1 416 555 0100" }));
+    expect(await logged(id)).toHaveLength(0);
+  });
+
+  it("refuses blank or malformed values", () => {
+    expect(contactSchema.safeParse({ address: "" }).success).toBe(false);
+    expect(contactSchema.safeParse({ phone: "4165550100" }).success).toBe(false);
+    expect(contactSchema.safeParse({ emergencyContactName: " " }).success).toBe(false);
+  });
+
+  it("denies employees, peers, seniors and other businesses; date of birth can't be slipped in", async () => {
+    const id = await person("employee", "Target");
+    const coworker = await ctxFor(await person("employee", "Coworker"));
+    const mgrId = await person("manager", "Mgr A");
+    const mgr = await ctxFor(mgrId);
+    const peer = await person("manager", "Mgr B");
+    const change = { address: "99 Wrong St, Toronto" };
+    await expect(updateMemberContact(coworker, { membershipId: id, ...change })).rejects.toThrow("junior");
+    await expect(updateMemberContact(mgr, { membershipId: peer, ...change })).rejects.toThrow("junior");
+    await expect(updateMemberContact(mgr, { membershipId: A.owner.id, ...change })).rejects.toThrow("junior");
+    await expect(updateMemberContact(await ctxFor(B.owner.id), { membershipId: id, ...change })).rejects.toThrow("not found");
+    // Their own is fine, from this page as from Account.
+    await updateMemberContact(mgr, { membershipId: mgrId, address: "7 Own Place, Toronto" });
+    expect((await profileOf(mgrId)).address).toBe("7 Own Place, Toronto");
+    for (const m of [id, peer]) expect((await profileOf(m)).address).toBe(details.address);
+    expect(contactSchema.parse({ dateOfBirth: "1990-01-01", pinHmac: "x" })).toEqual({});
+  });
+
+  it("waits until the person has completed their own profile", async () => {
+    const id = await person("employee", "Newcomer", false);
+    await expect(updateMemberContact(await ctxFor(A.owner.id), { membershipId: id, address: "5 Early St, Toronto" })).rejects.toThrow("completed");
   });
 });

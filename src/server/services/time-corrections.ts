@@ -211,7 +211,7 @@ export const correctionSchema = z
   .refine((v) => v.proposedClockIn || v.proposedClockOut, { path: ["proposedClockOut"], message: "Give at least one time" })
   .refine((v) => !v.proposedClockIn || !v.proposedClockOut || v.proposedClockOut > v.proposedClockIn, { path: ["proposedClockOut"], message: "Ends before it starts" });
 
-/** "I forgot to clock out at 22:00" → goes to approvers; never a punch (§7.3.3, §7.4). */
+/** "I forgot to clock out at 10 PM" → goes to approvers; never a punch (§7.3.3, §7.4). */
 export async function requestCorrection(ctx: BusinessContext, input: z.infer<typeof correctionSchema>) {
   if (input.timeEntryId) {
     const e = await ctx.db.timeEntry.findUnique({ where: { id: input.timeEntryId } });

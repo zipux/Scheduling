@@ -4,12 +4,15 @@ import { hasPermission, requireBusinessPage } from "@/server/auth/context";
 import { canManagePerson } from "@/lib/permissions";
 import { PageHeader } from "@/components/app/page-header";
 import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 import { MemberAdmin } from "./member-admin";
 import { AssignmentsForm } from "./assignments-form";
 import { WageForm } from "./wage-form";
+import { EditContact } from "./edit-contact";
 import { WageHistory } from "@/components/app/wage-history";
 import { canViewWage } from "@/lib/permissions";
 import { listWages } from "@/server/services/wages";
+import { contactValues } from "@/server/services/profile";
 
 export default async function MemberPage({ params }: PageProps<"/b/[businessId]/people/[membershipId]">) {
   const { businessId, membershipId } = await params;
@@ -30,6 +33,8 @@ export default async function MemberPage({ params }: PageProps<"/b/[businessId]/
   // §10: addresses and DOB only for managers with employees.edit.
   const seePrivate = hasPermission(ctx, "employees.edit");
   const manageable = canManagePerson(ctx.actor, { membershipId: m.id, rank: m.role.rank }, "employees.edit");
+  // Your own too, as on Account. Before onboarding is done, the details come from that form.
+  const canEditContact = (manageable || m.id === ctx.membership.id) && !!m.profile?.completedAt;
   const roles = await ctx.db.role.findMany({ orderBy: { rank: "asc" } });
   const assignable = roles.filter((r) => ctx.actor.isOwner || (!r.isOwner && r.rank > ctx.actor.rank));
   const [allLocations, allPositions] = await Promise.all([
@@ -55,7 +60,7 @@ export default async function MemberPage({ params }: PageProps<"/b/[businessId]/
         description={m.role.name}
         actions={m.status === "deactivated" ? <Badge variant="outline">{t("deactivated")}</Badge> : undefined}
       />
-      <dl className="mb-6 divide-y rounded-lg border">
+      <dl className={cn("divide-y rounded-lg border", canEditContact ? "mb-3" : "mb-6")} data-testid="person-details">
         {row(t("email"), m.user.email)}
         {row(t("phone"), m.profile?.phone)}
         {seePrivate && row(t("dateOfBirth"), m.profile?.dateOfBirth?.toISOString().slice(0, 10))}
@@ -73,6 +78,11 @@ export default async function MemberPage({ params }: PageProps<"/b/[businessId]/
         {m.employmentEndedAt && row(t("employmentEnded"), m.employmentEndedAt.toISOString().slice(0, 10))}
         {row(t("pin"), m.profile?.pinHmac ? t("pinSet") : t("pinNotSet"))}
       </dl>
+      {canEditContact && m.profile && (
+        <section className="mb-8">
+          <EditContact businessId={businessId} membershipId={m.id} values={contactValues(m.profile)} />
+        </section>
+      )}
       {manageable && (
         <section className="mb-8 space-y-3">
           <h2 className="font-medium">{t("assignments")}</h2>

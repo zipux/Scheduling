@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { formatInTimeZone } from "date-fns-tz";
+import { CLOCK } from "@/lib/clock-format";
 import { BellOff, Megaphone, MessageSquare, Users } from "lucide-react";
 import { hasPermission, requireBusinessPage } from "@/server/auth/context";
 import { announcementsForMe, listConversations } from "@/server/services/messaging";
@@ -58,7 +59,7 @@ export default async function MessagesPage({ params, searchParams }: PageProps<"
         ) : (
           <ul className="space-y-3" data-testid="announcements">
             {items.map((a) => (
-              <AnnouncementItem key={a.id} businessId={businessId} a={{ ...a, at: formatInTimeZone(a.at, tz, "EEE d MMM HH:mm") }} canSeeReceipts={a.mine || canBroadcast} />
+              <AnnouncementItem key={a.id} businessId={businessId} a={{ ...a, at: formatInTimeZone(a.at, tz, `EEE d MMM ${CLOCK}`) }} canSeeReceipts={a.mine || canBroadcast} />
             ))}
           </ul>
         )}

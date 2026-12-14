@@ -137,11 +137,11 @@ describe("before → after diff (§9.1)", () => {
   it("no change → null", () => expect(diffShift(v(), v())).toBeNull());
   it("start time changed", () => {
     const c = diffShift(v(), v({ startsAt: localToUtc("2026-10-06", "17:15", TZ).toISOString() }))!;
-    expect(describeChange(c)).toBe("Tue 6 Oct: start 17:00→17:15");
+    expect(describeChange(c)).toBe("Tue 6 Oct: start 5 PM→5:15 PM");
   });
   it("added and removed carry the times", () => {
-    expect(describeChange(diffShift(null, v())!)).toBe("Tue 6 Oct shift added: 17:00–23:00 at King St");
-    expect(describeChange(diffShift(v(), null)!)).toBe("Tue 6 Oct shift removed (was 17:00–23:00 at King St)");
+    expect(describeChange(diffShift(null, v())!)).toBe("Tue 6 Oct shift added: 5 PM–11 PM at King St");
+    expect(describeChange(diffShift(v(), null)!)).toBe("Tue 6 Oct shift removed (was 5 PM–11 PM at King St)");
   });
   it("summarises a week in one message", () => {
     const changes = [
@@ -149,7 +149,7 @@ describe("before → after diff (§9.1)", () => {
       diffShift(null, v({ id: "t", startsAt: localToUtc("2026-10-08", "12:00", TZ).toISOString(), endsAt: localToUtc("2026-10-08", "18:00", TZ).toISOString() }))!,
     ];
     expect(summarizeWeek("5 Oct", changes)).toBe(
-      "Your week of 5 Oct changed: Tue 6 Oct: start 17:00→17:15; Thu 8 Oct shift added: 12:00–18:00 at King St.",
+      "Your week of 5 Oct changed: Tue 6 Oct: start 5 PM→5:15 PM; Thu 8 Oct shift added: 12 PM–6 PM at King St.",
     );
   });
 });

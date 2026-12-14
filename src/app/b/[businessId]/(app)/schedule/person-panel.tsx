@@ -1,6 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
+import { clockRange, shortClock } from "@/lib/clock-format";
 import { span } from "@/lib/shift-suggestions";
 import { cn } from "@/lib/utils";
 import { dayStatus, fmtHours, paidOf, weekHours } from "./planning";
@@ -52,17 +53,15 @@ export function PersonPanel({
           {valid && <div className="absolute inset-y-1 rounded-sm border-2 border-primary bg-primary/20" style={{ left: pct(a), width: pct(Math.min(b, 1440) - a) }} />}
         </div>
         <div className="mt-0.5 flex justify-between text-[10px] text-muted-foreground tabular-nums" aria-hidden>
-          <span>0</span>
-          <span>6</span>
-          <span>12</span>
-          <span>18</span>
-          <span>24</span>
+          {["00:00", "06:00", "12:00", "18:00", "24:00"].map((h) => (
+            <span key={h}>{shortClock(h)}</span>
+          ))}
         </div>
         <p className="mt-1 text-xs">
           {status.kind === "free"
             ? t("freeAllDay")
             : status.kind === "between"
-              ? t("freeBetween", { from: status.from, to: status.to })
+              ? t("freeBetween", { from: shortClock(status.from), to: shortClock(status.to) })
               : status.kind === "unavailable"
                 ? t("unavailable")
                 : t("timeOff")}
@@ -80,7 +79,7 @@ export function PersonPanel({
               <li key={d} className={cn("flex gap-2", d === date && "font-medium")}>
                 <span className="w-9 shrink-0 text-muted-foreground">{weekday(d)}</span>
                 <span className="min-w-0 truncate tabular-nums">
-                  {[...mine.map((s) => `${s.start}–${s.end}`), ...(editing ? [`${draft.start}–${draft.end} ✎`] : [])].join(", ") ||
+                  {[...mine.map((s) => clockRange(s.start, s.end)), ...(editing ? [`${clockRange(draft.start, draft.end)} ✎`] : [])].join(", ") ||
                     (st.kind === "timeOff" ? t("timeOff") : st.kind === "unavailable" ? t("unavailable") : "—")}
                 </span>
               </li>
@@ -100,7 +99,7 @@ export function PersonPanel({
       <section>
         <h3 className="mb-1 text-xs font-medium text-muted-foreground">{t("panelLastWeek", { day: weekday(date, "long") })}</h3>
         <p className="text-xs tabular-nums">
-          {lastWeek.length ? lastWeek.map((s) => `${s.start}–${s.end}${s.positionId ? ` · ${posName(s.positionId)}` : ""}`).join(", ") : t("notWorking")}
+          {lastWeek.length ? lastWeek.map((s) => `${clockRange(s.start, s.end)}${s.positionId ? ` · ${posName(s.positionId)}` : ""}`).join(", ") : t("notWorking")}
         </p>
       </section>
     </aside>

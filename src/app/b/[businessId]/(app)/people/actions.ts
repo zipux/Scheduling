@@ -4,7 +4,7 @@ import { z } from "zod";
 import { businessAction } from "@/server/action";
 import { inviteMember, inviteSchema, resendInvitation, revokeInvitation } from "@/server/services/invitations";
 import { changeMemberRole, deactivateMember, deactivateSchema, reactivateMember } from "@/server/services/members";
-import { resetPin } from "@/server/services/profile";
+import { memberContactSchema, resetPin, updateMemberContact } from "@/server/services/profile";
 import { assignmentsSchema, setMemberAssignments } from "@/server/services/members";
 import { addWage, wageSchema } from "@/server/services/wages";
 
@@ -34,6 +34,9 @@ export const resetPinAction = businessAction(z.object({ membershipId: z.string()
   resetPin(ctx, i.membershipId),
 );
 
+export const updateMemberContactAction = businessAction(memberContactSchema, async (ctx, i): Promise<undefined> => {
+  await updateMemberContact(ctx, i);
+});
 
 export const setAssignmentsAction = businessAction(assignmentsSchema, setMemberAssignments);
 export const addWageAction = businessAction(wageSchema, async (ctx, i) => {

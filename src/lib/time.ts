@@ -1,4 +1,5 @@
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
+import { CLOCK, clockRange, shortClock } from "@/lib/clock-format";
 
 /**
  * Timezone helpers. Everything is stored in UTC and shown in the LOCATION's
@@ -9,9 +10,17 @@ export function dateKeyInTz(d: Date, tz: string): string {
   return formatInTimeZone(d, tz, "yyyy-MM-dd");
 }
 
+/** "HH:mm", for storing and comparing. To show a time, use the functions below. */
 export function timeInTz(d: Date, tz: string): string {
   return formatInTimeZone(d, tz, "HH:mm");
 }
+
+/** A recorded time, such as a punch: "5:02 PM". */
+export const showTime = (d: Date, tz: string) => formatInTimeZone(d, tz, CLOCK);
+/** A planned time: "5 PM". */
+export const showPlannedTime = (d: Date, tz: string) => shortClock(timeInTz(d, tz));
+/** A planned shift or absence: "5 PM–11 PM". */
+export const showRange = (start: Date, end: Date, tz: string) => clockRange(timeInTz(start, tz), timeInTz(end, tz));
 
 /** Minutes after local midnight. */
 export function minutesInTz(d: Date, tz: string): number {

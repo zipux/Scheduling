@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { TriangleAlert } from "lucide-react";
+import { GripVertical, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -12,8 +12,10 @@ import { NativeSelect } from "@/components/app/native-select";
 import { TextField } from "@/components/app/form-fields";
 import { FieldError } from "@/components/app/field-error";
 import { useAction } from "@/components/app/use-action";
+import { dragHandleClass, useDragPanel } from "@/components/app/use-drag-panel";
 import { warningText } from "@/components/app/warning-text";
 import type { ScheduleWarning } from "@/lib/schedule-warnings";
+import { clockRange } from "@/lib/clock-format";
 import { cn } from "@/lib/utils";
 import { createShiftAction, deleteShiftAction, previewWarningsAction, updateShiftAction } from "./actions";
 import { PersonPanel } from "./person-panel";
@@ -46,6 +48,7 @@ export function ShiftEditor({
   const tw = useTranslations("warnings");
   const router = useRouter();
   const { pending, fieldErrors, run } = useAction();
+  const { position, panelRef, handleRef, handleProps } = useDragPanel();
   const s = seed?.shift;
   const d = seed?.draft;
   // §5.2: with a single location selected, new shifts default to it; with "All", location is required.
@@ -139,11 +142,20 @@ export function ShiftEditor({
 
   return (
     <Dialog open={!!seed} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className={cn("max-h-[92dvh] overflow-y-auto", panel ? "sm:max-w-3xl" : "sm:max-w-lg")}>
-        <DialogHeader>
-          <DialogTitle>{s ? t("editShift") : t("newShift")}</DialogTitle>
+      <DialogContent
+        ref={panelRef}
+        position={position}
+        // The schedule stays readable behind the editor, since moving it is for looking underneath.
+        overlayClassName="supports-backdrop-filter:backdrop-blur-none"
+        className={cn("max-h-[92dvh] overflow-y-auto sm:flex sm:flex-col sm:overflow-hidden", panel ? "sm:max-w-3xl" : "sm:max-w-lg")}
+      >
+        <DialogHeader ref={handleRef} {...handleProps} title={t("dragToMove")} className={cn("-mx-4 -mt-4 px-4 pt-4 pr-12 sm:border-b sm:pb-3", dragHandleClass)} data-testid="drag-handle">
+          <DialogTitle className="flex items-center gap-2">
+            <GripVertical className="hidden size-4 text-muted-foreground sm:block" aria-hidden />
+            {s ? t("editShift") : t("newShift")}
+          </DialogTitle>
         </DialogHeader>
-        <div className={cn(panel && "grid gap-5 sm:grid-cols-[1fr_15rem]")}>
+        <div className={cn("sm:-mx-4 sm:-my-4 sm:min-h-0 sm:overflow-y-auto sm:p-4", panel && "grid gap-5 sm:grid-cols-[1fr_15rem]")}>
         <form
           id="shift-form"
           noValidate
@@ -154,6 +166,10 @@ export function ShiftEditor({
             else run<unknown>(() => createShiftAction(data.businessId, payload), done, { success: t("created") });
           }}
         >
+          <div className="grid grid-cols-2 gap-2">
+            <TextField id="sh-start" type="time" label={t("start")} value={v.start} onChange={set("start")} errors={fieldErrors.start} />
+            <TextField id="sh-end" type="time" label={t("end")} value={v.end} onChange={set("end")} errors={fieldErrors.end} />
+          </div>
           {!s && data.templates.length > 0 && (
             <div className="space-y-1">
               <Label htmlFor="sh-template">{t("fromTemplate")}</Label>
@@ -161,16 +177,14 @@ export function ShiftEditor({
                 <option value="">—</option>
                 {data.templates.map((tp) => (
                   <option key={tp.id} value={tp.id}>
-                    {tp.name} ({tp.start}–{tp.end})
+                    {tp.name} ({clockRange(tp.start, tp.end)})
                   </option>
                 ))}
               </NativeSelect>
             </div>
           )}
-          <TextField id="sh-date" type="date" label={t("date")} value={v.date} onChange={set("date")} errors={fieldErrors.date} />
-          <div className="grid grid-cols-3 gap-2">
-            <TextField id="sh-start" type="time" label={t("start")} value={v.start} onChange={set("start")} errors={fieldErrors.start} />
-            <TextField id="sh-end" type="time" label={t("end")} value={v.end} onChange={set("end")} errors={fieldErrors.end} />
+          <div className="grid grid-cols-2 gap-2">
+            <TextField id="sh-date" type="date" label={t("date")} value={v.date} onChange={set("date")} errors={fieldErrors.date} />
             <TextField id="sh-break" inputMode="numeric" label={t("breakMinutes")} value={v.breakMinutes} onChange={set("breakMinutes")} errors={fieldErrors.breakMinutes} />
           </div>
           <p className="text-xs text-muted-foreground">{t("breakHint")}</p>

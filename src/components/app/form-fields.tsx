@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { FieldError } from "@/components/app/field-error";
+import { DateTimeInput, TimeInput } from "@/components/app/time-input";
 
 export function TextField(props: {
   id: string;
@@ -19,15 +20,21 @@ export function TextField(props: {
   return (
     <div className="space-y-1">
       <Label htmlFor={props.id}>{props.label}</Label>
-      <Input
-        id={props.id}
-        type={props.type ?? "text"}
-        inputMode={props.inputMode}
-        placeholder={props.placeholder}
-        value={props.value}
-        aria-invalid={props.errors ? true : undefined}
-        onChange={(e) => props.onChange(e.target.value)}
-      />
+      {props.type === "time" ? (
+        <TimeInput id={props.id} value={props.value} aria-invalid={props.errors ? true : undefined} onChange={props.onChange} />
+      ) : props.type === "datetime-local" ? (
+        <DateTimeInput id={props.id} label={props.label} value={props.value} invalid={!!props.errors} onChange={props.onChange} />
+      ) : (
+        <Input
+          id={props.id}
+          type={props.type ?? "text"}
+          inputMode={props.inputMode}
+          placeholder={props.placeholder}
+          value={props.value}
+          aria-invalid={props.errors ? true : undefined}
+          onChange={(e) => props.onChange(e.target.value)}
+        />
+      )}
       {props.hint && <p className="text-xs text-muted-foreground">{props.hint}</p>}
       <FieldError errors={props.errors} />
     </div>

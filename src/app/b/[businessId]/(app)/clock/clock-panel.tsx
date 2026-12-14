@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { currentPosition, dequeue, enqueue, lastFix, queued } from "@/components/app/punch-queue";
 import { warmClockPage } from "@/components/app/service-worker";
+import { TimeInput } from "@/components/app/time-input";
 import { punchAction, requestCorrectionAction, syncOfflinePunchAction, type PunchResult } from "./actions";
 
 type Action = "in" | "break_start" | "break_end" | "out";
@@ -125,7 +126,7 @@ export function ClockPanel({ businessId, state }: { businessId: string; state: C
           </div>
           <div className="space-y-1">
             <Label htmlFor="pf-time">{t("finishTime")}</Label>
-            <Input id="pf-time" type="time" value={finishTime} onChange={(e) => setFinishTime(e.target.value)} />
+            <TimeInput id="pf-time" value={finishTime} onChange={setFinishTime} />
           </div>
         </div>
         {error && <p className="text-sm text-destructive" role="alert">{error.text}</p>}

@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { formatInTimeZone } from "date-fns-tz";
+import { CLOCK } from "@/lib/clock-format";
 import { accessibleLocationIds, assertCan, ForbiddenError, type BusinessContext } from "@/server/auth/context";
 import { UserError } from "@/server/action";
 import { audit } from "@/server/audit";
@@ -213,7 +214,7 @@ export async function approveTimesheet(ctx: BusinessContext, input: z.infer<type
     const tzs = [ctx.business.timezone, ...(await ctx.db.location.findMany({ select: { timezone: true } })).map((l) => l.timezone)];
     if (!periodHasEnded(period, new Date(), tzs, ctx.business.workDayStartMinutes)) {
       const at = periodEndsAt(period, tzs, ctx.business.workDayStartMinutes);
-      throw new UserError(`This pay period ends at ${formatInTimeZone(at, ctx.business.timezone, "yyyy-MM-dd HH:mm")}. Approve it after it has ended.`);
+      throw new UserError(`This pay period ends at ${formatInTimeZone(at, ctx.business.timezone, `yyyy-MM-dd ${CLOCK}`)}. Approve it after it has ended.`);
     }
   }
 

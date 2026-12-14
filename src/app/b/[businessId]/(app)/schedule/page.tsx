@@ -105,6 +105,8 @@ export default async function SchedulePage({ params, searchParams }: PageProps<"
     holidays: week.holidays.map((h) => ({ date: h.date.toISOString().slice(0, 10), name: h.name, isStatutory: h.isStatutory })),
     canEdit,
     canPublish: hasPermission(ctx, "schedule.publish"),
+    // Same rule as the page itself, so a name never links to a 404.
+    canOpenPeople: hasPermission(ctx, "employees.edit") || hasPermission(ctx, "employees.invite"),
     wages: week.wages
       ? {
           currency: ctx.business.currency,

@@ -55,8 +55,9 @@ test.describe("Phase 6 — time clock", () => {
     const q = page.getByTestId("previous-finish");
     await expect(q).toContainText("When did your last shift finish?");
     // Answer with a finish one hour after the (seeded) clock-in, whatever time the test runs.
-    const [, hh, mm] = ((await q.getByRole("alert").first().textContent()) ?? "").match(/(\d{2}):(\d{2})/) ?? [];
-    await q.getByLabel("Finish time").fill(`${String(Math.min(Number(hh) + 1, 23)).padStart(2, "0")}:${mm}`);
+    const [, h, mm, half] = ((await q.getByRole("alert").first().textContent()) ?? "").match(/(\d{1,2}):(\d{2}) (AM|PM)/) ?? [];
+    const finish = Math.min((Number(h) % 12) + (half === "PM" ? 12 : 0) + 1, 23);
+    await q.getByLabel("Finish time").fill(`${finish % 12 || 12}:${mm} ${finish < 12 ? "AM" : "PM"}`);
     await q.getByRole("button", { name: "Send to my manager" }).click();
     await expect(page.getByText("Sent. You can clock in now.")).toBeVisible();
     await expect(page.getByTestId("clock-panel")).toBeVisible();

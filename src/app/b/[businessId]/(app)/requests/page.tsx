@@ -6,7 +6,7 @@ import { hasPermission, requireBusinessPage, type BusinessContext } from "@/serv
 import { myTimeOff, timeOffToReview, upcomingBlackouts } from "@/server/services/requests/timeoff";
 import { availabilityToReview, myAvailability } from "@/server/services/requests/availability";
 import { availableShifts, myTrades, shiftsById, tradesToReview } from "@/server/services/requests/trades";
-import { dateKeyInTz } from "@/lib/time";
+import { dateKeyInTz, showRange } from "@/lib/time";
 import { PageHeader } from "@/components/app/page-header";
 import { EmptyState } from "@/components/app/empty-state";
 import { ActionButton } from "@/components/app/action-button";
@@ -28,12 +28,12 @@ function when(start: Date, end: Date, allDay: boolean, tz: string) {
     const b = formatInTimeZone(new Date(end.getTime() - 1), tz, "EEE d MMM");
     return a === b ? a : `${a} – ${b}`;
   }
-  return `${formatInTimeZone(start, tz, "EEE d MMM HH:mm")}–${formatInTimeZone(end, tz, "HH:mm")}`;
+  return `${formatInTimeZone(start, tz, "EEE d MMM")} ${showRange(start, end, tz)}`;
 }
 
 function shiftLabel(s: { startsAt: Date; endsAt: Date; location: { name: string; timezone: string }; position: { name: string } | null }) {
   const tz = s.location.timezone;
-  return `${formatInTimeZone(s.startsAt, tz, "EEE d MMM HH:mm")}–${formatInTimeZone(s.endsAt, tz, "HH:mm")} · ${[s.position?.name, s.location.name].filter(Boolean).join(" · ")}`;
+  return `${formatInTimeZone(s.startsAt, tz, "EEE d MMM")} ${showRange(s.startsAt, s.endsAt, tz)} · ${[s.position?.name, s.location.name].filter(Boolean).join(" · ")}`;
 }
 
 export default async function RequestsPage({ params, searchParams }: PageProps<"/b/[businessId]/requests">) {

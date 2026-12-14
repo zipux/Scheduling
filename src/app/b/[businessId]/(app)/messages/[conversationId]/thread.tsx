@@ -68,7 +68,7 @@ export function Thread({ businessId, initial, tz }: { businessId: string; initia
     });
   }
 
-  const fmt = (iso: string) => new Intl.DateTimeFormat(locale, { timeZone: tz, weekday: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+  const fmt = (iso: string) => new Intl.DateTimeFormat(locale, { timeZone: tz, weekday: "short", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(iso));
 
   return (
     <div className="flex min-h-0 flex-1 flex-col rounded-lg border">

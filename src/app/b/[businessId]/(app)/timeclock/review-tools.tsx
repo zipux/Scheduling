@@ -10,7 +10,7 @@ import { TextField } from "@/components/app/form-fields";
 import { useAction } from "@/components/app/use-action";
 import { addEntryAction, editEntryAction, resolveFlagAction, reviewCorrectionAction } from "../clock/actions";
 
-/** "YYYY-MM-DDTHH:mm" in the LOCATION's timezone for <input type="datetime-local">; the server converts back with the same timezone. */
+/** "YYYY-MM-DDTHH:mm" in the LOCATION's timezone for the date and time boxes; the server converts back with the same timezone. */
 function toLocalInput(iso: string | null, tz: string) {
   if (!iso) return "";
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(iso));

@@ -1,5 +1,6 @@
 import "server-only";
 import { formatInTimeZone } from "date-fns-tz";
+import { CLOCK } from "@/lib/clock-format";
 import { accessibleLocationIds, assertCan, type BusinessContext } from "@/server/auth/context";
 import { can } from "@/lib/permissions";
 import { audit } from "@/server/audit";
@@ -104,14 +105,14 @@ export async function buildReport(ctx: BusinessContext, key: ReportKey, period: 
       const at = f.timeEntry.clockIn ?? f.timeEntry.clockOut!;
       const day = workDayOf(at, f.timeEntry.location.timezone, b.workDayStartMinutes);
       if (!inP(day)) continue;
-      rows.push([day, who.get(f.timeEntry.membershipId) ?? "—", f.timeEntry.location.name, f.type, formatInTimeZone(at, f.timeEntry.location.timezone, "HH:mm"), f.resolvedAt ? "resolved" : "open"]);
+      rows.push([day, who.get(f.timeEntry.membershipId) ?? "—", f.timeEntry.location.name, f.type, formatInTimeZone(at, f.timeEntry.location.timezone, CLOCK), f.resolvedAt ? "resolved" : "open"]);
     }
     // No-show: a past published shift with no entry for that person overlapping it.
     for (const s of shifts) {
       const day = formatInTimeZone(s.startsAt, s.location.timezone, "yyyy-MM-dd");
       if (!inP(day)) continue;
       const showed = entries.some((e) => e.membershipId === s.membershipId && (e.shiftId === s.id || ((e.clockIn ?? e.clockOut!) < s.endsAt && (e.clockOut ?? e.clockIn!) > s.startsAt)));
-      if (!showed) rows.push([day, who.get(s.membershipId!) ?? "—", s.location.name, "NO_SHOW", formatInTimeZone(s.startsAt, s.location.timezone, "HH:mm"), "—"]);
+      if (!showed) rows.push([day, who.get(s.membershipId!) ?? "—", s.location.name, "NO_SHOW", formatInTimeZone(s.startsAt, s.location.timezone, CLOCK), "—"]);
     }
     rows.sort((a, c) => String(a[0]).localeCompare(String(c[0])));
     return { key, columns: ["Work-day", "Employee", "Location", "Event", "Time", "Status"], rows };
@@ -130,8 +131,8 @@ export async function buildReport(ctx: BusinessContext, key: ReportKey, period: 
         who.get(r.membershipId) ?? "—",
         r.type,
         r.status,
-        formatInTimeZone(r.startsAt, b.timezone, "yyyy-MM-dd HH:mm"),
-        formatInTimeZone(r.endsAt, b.timezone, "yyyy-MM-dd HH:mm"),
+        formatInTimeZone(r.startsAt, b.timezone, `yyyy-MM-dd ${CLOCK}`),
+        formatInTimeZone(r.endsAt, b.timezone, `yyyy-MM-dd ${CLOCK}`),
         r.allDay ? "" : h((r.endsAt.getTime() - r.startsAt.getTime()) / 1000),
       ]),
     };

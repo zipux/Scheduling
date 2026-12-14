@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { NativeSelect } from "@/components/app/native-select";
 import { SwitchField, TextField } from "@/components/app/form-fields";
+import { TimeInput } from "@/components/app/time-input";
 import { FieldError } from "@/components/app/field-error";
 import { useAction } from "@/components/app/use-action";
 import { requestTimeOffAction, reviewAvailabilityAction, reviewTimeOffAction, reviewTradeAction, submitAvailabilityAction } from "./actions";
@@ -119,8 +120,8 @@ export function AvailabilityForm({ businessId, today, current }: { businessId: s
               </NativeSelect>
               {days[i].kind === "between" && (
                 <>
-                  <input aria-label={t("fromTime")} type="time" className="h-11 rounded-md border px-2 md:h-9" value={days[i].start} onChange={(e) => setDay(i, { start: e.target.value })} />
-                  <input aria-label={t("toTime")} type="time" className="h-11 rounded-md border px-2 md:h-9" value={days[i].end} onChange={(e) => setDay(i, { end: e.target.value })} />
+                  <TimeInput aria-label={t("fromTime")} className="w-28" value={days[i].start} onChange={(start) => setDay(i, { start })} />
+                  <TimeInput aria-label={t("toTime")} className="w-28" value={days[i].end} onChange={(end) => setDay(i, { end })} />
                 </>
               )}
             </div>
