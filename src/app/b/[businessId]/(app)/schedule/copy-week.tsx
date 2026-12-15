@@ -4,36 +4,18 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { ChevronLeft, ChevronRight, Copy, Eraser } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { useAction } from "@/components/app/use-action";
 import { addDaysKey, weekStartKey } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { clearWeekAction, copyWeekAction, undoScheduleAction } from "./actions";
+import { clearWeekAction, copyWeekAction } from "./actions";
 import type { BoardData } from "./types";
+import { useUndoToast } from "./undo-toast";
 
-/** A toast with Undo, for changes that touch the whole week. */
-function useUndoToast() {
-  const t = useTranslations("schedule.bulk");
-  const router = useRouter();
-  return (message: string, undo: { restoreIds: string[]; removeIds: string[] }, businessId: string) => {
-    toast.success(message, {
-      duration: 15_000,
-      action: {
-        label: t("undo"),
-        onClick: async () => {
-          const res = await undoScheduleAction(businessId, undo);
-          if (res.ok) {
-            toast.success(t("undone"));
-            router.refresh();
-          } else toast.error(res.error);
-        },
-      },
-    });
-  };
-}
+/** Undo for a whole week stays on screen longer. */
+const UNDO_MS = 15_000;
 
 const monthOf = (key: string) => key.slice(0, 7) + "-01";
 function addMonths(first: string, n: number) {
@@ -53,7 +35,7 @@ export function CopyWeek({ data }: { data: BoardData }) {
   const t = useTranslations("schedule.bulk");
   const locale = useLocale();
   const router = useRouter();
-  const undoToast = useUndoToast();
+  const undoToast = useUndoToast(data.businessId);
   const { pending, run } = useAction();
   const [open, setOpen] = useState(false);
   const [from, setFrom] = useState(addDaysKey(data.weekStart, -7));
@@ -197,7 +179,7 @@ export function CopyWeek({ data }: { data: BoardData }) {
               (r) => {
                 setOpen(false);
                 router.refresh();
-                undoToast(t("copied", { count: r.created }), { restoreIds: r.clearedIds, removeIds: r.createdIds }, data.businessId);
+                undoToast(t("copied", { count: r.created }), { restoreIds: r.clearedIds, removeIds: r.createdIds }, UNDO_MS);
               },
             )
           }
@@ -214,7 +196,7 @@ export function ClearWeek({ data }: { data: BoardData }) {
   const ts = useTranslations("schedule");
   const locale = useLocale();
   const router = useRouter();
-  const undoToast = useUndoToast();
+  const undoToast = useUndoToast(data.businessId);
   const { pending, run } = useAction();
   const [open, setOpen] = useState(false);
   const clearable = data.shifts.filter((s) => !s.started);
@@ -246,7 +228,7 @@ export function ClearWeek({ data }: { data: BoardData }) {
                   (r) => {
                     setOpen(false);
                     router.refresh();
-                    undoToast(t("cleared", { count: r.cleared }), { restoreIds: r.ids, removeIds: [] }, data.businessId);
+                    undoToast(t("cleared", { count: r.cleared }), { restoreIds: r.ids, removeIds: [] }, UNDO_MS);
                   },
                 )
               }

@@ -5,6 +5,7 @@ import { ForbiddenError, type BusinessContext } from "@/server/auth/context";
 import { UserError } from "@/server/action";
 import { audit } from "@/server/audit";
 import type { TenantDb } from "@/server/db/tenant";
+import type { Prisma } from "@/generated/prisma/client";
 
 /**
  * In-app notification, shown immediately (requests aren't batched; §6 "notifications
@@ -74,26 +75,34 @@ export async function eligibilityShift(ctx: BusinessContext, s: ShiftForEligibil
 }
 
 export async function loadCandidate(ctx: BusinessContext, membershipId: string, around: { startsAt: Date; endsAt: Date }): Promise<EligibilityCandidate> {
+  const [candidate] = await loadCandidates(ctx.db, { id: membershipId }, around);
+  if (!candidate) throw new UserError("That person wasn't found.");
+  return candidate;
+}
+
+/** The same, for several people at once. */
+export async function loadCandidates(db: TenantDb, where: Prisma.MembershipWhereInput, around: { startsAt: Date; endsAt: Date }): Promise<EligibilityCandidate[]> {
   const from = new Date(around.startsAt.getTime() - 2 * 86400_000);
   const to = new Date(around.endsAt.getTime() + 2 * 86400_000);
-  const m = await ctx.db.membership.findUniqueOrThrow({
-    where: { id: membershipId },
+  const members = await db.membership.findMany({
+    where,
     include: { role: true, positions: true, locations: true, profile: { select: { dateOfBirth: true } } },
   });
+  const membershipId = { in: members.map((m) => m.id) };
   const [shifts, timeOff] = await Promise.all([
-    ctx.db.shift.findMany({ where: { membershipId, deletedAt: null, startsAt: { lt: to }, endsAt: { gt: from } }, select: { id: true, startsAt: true, endsAt: true } }),
-    ctx.db.timeOffRequest.findMany({ where: { membershipId, status: "approved", startsAt: { lt: to }, endsAt: { gt: from } }, select: { startsAt: true, endsAt: true } }),
+    db.shift.findMany({ where: { membershipId, deletedAt: null, startsAt: { lt: to }, endsAt: { gt: from } }, select: { id: true, membershipId: true, startsAt: true, endsAt: true } }),
+    db.timeOffRequest.findMany({ where: { membershipId, status: "approved", startsAt: { lt: to }, endsAt: { gt: from } }, select: { membershipId: true, startsAt: true, endsAt: true } }),
   ]);
-  return {
-    membershipId,
+  return members.map((m) => ({
+    membershipId: m.id,
     active: m.status === "active" && !m.accessRevokedAt,
     positionIds: m.positions.map((p) => p.positionId),
     locationIds: m.locations.map((l) => l.locationId),
     scopeAll: m.role.isOwner || parsePermissions(m.role.permissions).includes("locations.scope_all"),
     dob: m.profile?.dateOfBirth?.toISOString().slice(0, 10) ?? null,
-    shifts,
-    approvedTimeOff: timeOff,
-  };
+    shifts: shifts.filter((s) => s.membershipId === m.id),
+    approvedTimeOff: timeOff.filter((t) => t.membershipId === m.id),
+  }));
 }
 
 export async function checkEligible(ctx: BusinessContext, membershipId: string, shift: ShiftForEligibility, ignoreShiftIds: string[] = []) {

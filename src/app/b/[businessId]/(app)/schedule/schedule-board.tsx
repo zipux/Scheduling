@@ -17,11 +17,12 @@ import { formatCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { moveShiftAction, publishWeekAction, saveLocationPreferenceAction } from "./actions";
 import { ClearWeek, CopyWeek } from "./copy-week";
-import { dayStatus, type DayStatus } from "./planning";
+import { dayStatus, fmtHours, overtimeStatus, weekHours, type DayStatus } from "./planning";
 import { QuickShift, type Direction, type QuickTarget } from "./quick-shift";
 import { ShiftEditor, type EditorSeed } from "./shift-editor";
 import { TemplatesDialog } from "./templates-dialog";
 import type { BoardData, BoardShift } from "./types";
+import { useUndoToast } from "./undo-toast";
 
 const OPEN = "__open__";
 const DIRECTION_KEY = "schedule.quick.direction";
@@ -127,12 +128,27 @@ function ShiftChip({
   );
 }
 
+/** Planned hours this week under a name, flagged when overtime is close. Managers only. */
+function WeekHours({ data, memberId }: { data: BoardData; memberId: string }) {
+  const t = useTranslations("schedule");
+  if (!data.planning) return null;
+  const total = weekHours(data, memberId);
+  const hours = fmtHours(total);
+  const st = overtimeStatus(total, data.planning.weeklyThresholdHours);
+  return (
+    <span className={cn("mt-0.5 block text-xs tabular-nums", st.kind === "ok" ? "text-muted-foreground" : "font-medium text-amber-800 dark:text-amber-300")} data-testid="week-hours">
+      {st.kind === "over" ? t("weekHoursOver", { hours, over: fmtHours(st.by) }) : st.kind === "close" ? t("weekHoursClose", { hours, left: fmtHours(st.by) }) : t("weekHours", { hours })}
+    </span>
+  );
+}
+
 export function ScheduleBoard({ data }: { data: BoardData }) {
   const t = useTranslations("schedule");
   const tw = useTranslations("warnings");
   const router = useRouter();
   const sp = useSearchParams();
   const { pending, run } = useAction();
+  const undoToast = useUndoToast(data.businessId);
   const [editor, setEditor] = useState<(EditorSeed & { fromQuick?: boolean }) | null>(null);
   const [quick, setQuick] = useState<QuickTarget | null>(null);
   // Once dragged, the quick view stays put through "Save, then next", until it's closed.
@@ -163,15 +179,23 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
   };
   const nameOf = new Map(data.members.map((m) => [m.id, m.name]));
   const weekWarnings = data.shifts.filter((s) => s.warnings.length > 0);
+  const openDrafts = data.shifts.filter((s) => s.status === "draft" && !s.membershipId && !s.started).length;
   const holidayOn = (d: string) => data.holidays.filter((h) => h.date === d);
 
   function onDrop(e: React.DragEvent, date: string, rowId: string) {
     e.preventDefault();
     setDragOver(null);
     const id = e.dataTransfer.getData("text/shift-id");
-    if (!id) return;
+    const shift = data.shifts.find((s) => s.id === id);
     const membershipId = rowId === OPEN ? null : rowId;
-    run<unknown>(() => moveShiftAction(data.businessId, { id, date, membershipId }), () => router.refresh(), { success: t("moved") });
+    if (!shift || (shift.date === date && shift.membershipId === membershipId)) return;
+    run(
+      () => moveShiftAction(data.businessId, { id, date, membershipId }),
+      (r) => {
+        router.refresh();
+        undoToast(t("moved"), { revert: { shift, updatedAt: r.updatedAt } });
+      },
+    );
   }
 
   const rows = [{ id: OPEN, name: t("openShifts") }, ...data.members.map((m) => ({ id: m.id, name: m.name }))];
@@ -314,6 +338,7 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
                   ) : (
                     r.name
                   )}
+                  {r.id !== OPEN && <WeekHours data={data} memberId={r.id} />}
                 </th>
                 {data.days.map((d) => {
                   const cellKey = `${r.id}|${d}`;
@@ -411,7 +436,11 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
                   <ShiftChip
                     s={s}
                     showLocation={showLocation}
-                    memberName={s.membershipId ? nameOf.get(s.membershipId) ?? "—" : t("openShift")}
+                    memberName={
+                      s.membershipId
+                        ? [nameOf.get(s.membershipId) ?? "—", planning ? t("weekHoursThis", { hours: fmtHours(weekHours(data, s.membershipId)) }) : null].filter(Boolean).join(" · ")
+                        : t("openShift")
+                    }
                     onOpen={data.canEdit ? () => setEditor({ shift: s }) : undefined}
                     draggable={false}
                   />
@@ -465,6 +494,11 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
             <DialogTitle>{t("publishTitle", { date: dayLabel(data.weekStart, "long") })}</DialogTitle>
             <DialogDescription>{t("publishBody", { count: data.draftCount })}</DialogDescription>
           </DialogHeader>
+          {openDrafts > 0 && (
+            <p className="text-sm" data-testid="publish-open">
+              {t("publishOpen", { count: openDrafts })}
+            </p>
+          )}
           {weekWarnings.length > 0 ? (
             <div className="space-y-2" data-testid="publish-warnings">
               <p className="flex items-center gap-2 font-medium text-amber-800 dark:text-amber-300">

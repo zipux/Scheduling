@@ -15,6 +15,7 @@ import {
   moveShift,
   previewWarnings,
   publishWeek,
+  shiftCandidates,
   shiftInputSchema,
   templateSchema,
   undoScheduleChange,
@@ -26,9 +27,11 @@ import { saveLocationPreference } from "@/server/services/location-scope";
 import { rotateCalendarFeed } from "@/server/platform/calendar";
 
 export const createShiftAction = businessAction(shiftInputSchema, createShift);
-export const updateShiftAction = businessAction(shiftInputSchema.extend({ id: z.string().min(1) }), (ctx, { id, ...input }) =>
-  updateShift(ctx, id, input),
+export const updateShiftAction = businessAction(
+  shiftInputSchema.extend({ id: z.string().min(1), unchangedSince: z.string().optional() }),
+  (ctx, { id, unchangedSince, ...input }) => updateShift(ctx, id, input, unchangedSince),
 );
+export const shiftCandidatesAction = businessAction(shiftInputSchema.extend({ id: z.string().nullable().optional() }), shiftCandidates);
 export const previewWarningsAction = businessAction(shiftInputSchema.extend({ id: z.string().nullable().optional() }), previewWarnings);
 export const deleteShiftAction = businessAction(z.object({ id: z.string().min(1) }), (ctx, i) => deleteShift(ctx, i.id));
 export const moveShiftAction = businessAction(

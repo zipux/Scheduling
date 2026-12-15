@@ -1,6 +1,8 @@
 import "server-only";
 import { rawDb } from "@/server/db/client";
-import { flushBusinessNotifications } from "@/server/services/schedule-notify";
+import { BATCHED_TYPES } from "@/server/services/notifications";
+import { flushOpenShiftNotifications, OPEN_SHIFTS } from "@/server/services/open-shifts";
+import { flushBusinessNotifications, SCHEDULE_CHANGED } from "@/server/services/schedule-notify";
 import { sendEmail } from "@/server/email/send";
 import { notificationEmail } from "@/server/email/templates";
 import { env } from "@/lib/env";
@@ -19,13 +21,16 @@ export async function raiseAllMissingClockOuts() {
  */
 export async function flushAllDueNotifications(now = new Date()) {
   const due = await rawDb.notification.findMany({
-    where: { flushAfter: { lte: now }, type: "schedule.changed" },
+    where: { flushAfter: { lte: now }, type: { in: BATCHED_TYPES } },
     distinct: ["businessId"],
     select: { businessId: true },
   });
   let sent = 0;
   for (const { businessId } of due) {
-    const messages = await flushBusinessNotifications(businessId, now);
+    const messages = [
+      ...(await flushBusinessNotifications(businessId, now)).map((m) => ({ ...m, type: SCHEDULE_CHANGED, template: "schedule-changed", path: "schedule?view=mine" })),
+      ...(await flushOpenShiftNotifications(businessId, now)).map((m) => ({ ...m, type: OPEN_SHIFTS, template: "open-shifts", path: "requests?tab=available" })),
+    ];
     for (const m of messages) {
       const membership = await rawDb.membership.findFirst({
         where: { id: m.membershipId, businessId, status: "active", accessRevokedAt: null },
@@ -33,18 +38,18 @@ export async function flushAllDueNotifications(now = new Date()) {
       });
       if (!membership) continue;
       const pref = await rawDb.notificationPreference.findUnique({
-        where: { membershipId_type: { membershipId: m.membershipId, type: "schedule.changed" } },
+        where: { membershipId_type: { membershipId: m.membershipId, type: m.type } },
       });
       if (pref && !pref.email) continue;
-      const tpl = await notificationEmail({ title: m.title, body: m.body, url: `${env().APP_URL}/b/${businessId}/schedule?view=mine` });
-      await sendEmail({ to: membership.user.email, template: "schedule-changed", businessId, ...tpl });
+      const tpl = await notificationEmail({ title: m.title, body: m.body, url: `${env().APP_URL}/b/${businessId}/${m.path}` });
+      await sendEmail({ to: membership.user.email, template: m.template, businessId, ...tpl });
       await rawDb.notification.update({ where: { id: m.notificationId }, data: { emailedAt: new Date() } });
       sent++;
     }
   }
   // Non-batched notifications (requests, announcements…): one email each, unless opted out.
   const single = await rawDb.notification.findMany({
-    where: { flushAfter: { lte: now }, type: { not: "schedule.changed" }, emailedAt: null },
+    where: { flushAfter: { lte: now }, type: { notIn: BATCHED_TYPES }, emailedAt: null },
     take: 500,
     orderBy: { createdAt: "asc" },
   });

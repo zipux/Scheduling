@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Bell } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -62,6 +63,11 @@ export function NotificationBell({ businessId }: { businessId: string }) {
                 <li key={n.id} className={`rounded-md border p-3 text-sm ${n.read ? "" : "border-primary/40 bg-primary/5"}`}>
                   <p className="font-medium">{n.title}</p>
                   {n.body && <p className="text-muted-foreground">{n.body}</p>}
+                  {n.type === "shifts.open" && (
+                    <Link href={`/b/${businessId}/requests?tab=available`} onClick={() => setOpen(false)} className="mt-1 inline-flex min-h-9 items-center font-medium underline underline-offset-4">
+                      {t("seeOpenShifts")}
+                    </Link>
+                  )}
                   <p className="mt-1 text-xs text-muted-foreground">{new Date(n.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short", hour12: true })}</p>
                 </li>
               ))}

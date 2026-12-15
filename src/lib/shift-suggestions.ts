@@ -28,6 +28,8 @@ export interface WeekPlanning {
   timeOff: Record<string, string[]>;
   /** Last week's shifts; `day` is 0 (Monday) … 6. */
   lastWeek: { membershipId: string | null; day: number; start: string; end: string; positionId: string | null; locationId: string; breakMinutes: number }[];
+  /** memberId → planned paid hours this week at locations that aren't on screen. */
+  hoursElsewhere: Record<string, number>;
   minPaidHours: number | null;
   weeklyThresholdHours: number | null;
 }

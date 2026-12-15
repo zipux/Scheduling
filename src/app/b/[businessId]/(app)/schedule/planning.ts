@@ -19,9 +19,19 @@ export function dayStatus(data: BoardData, memberId: string, date: string): DayS
 
 export const paidOf = (s: { start: string; end: string; breakMinutes: number }) => Math.max(0, shiftHours(s) - s.breakMinutes / 60);
 
-/** Planned paid hours this week for one person, leaving out one shift (the one being edited). */
+/** Planned paid hours this week for one person, at every location, leaving out one shift (the one being edited). */
 export function weekHours(data: BoardData, memberId: string, excludeId?: string) {
-  return data.shifts.filter((s) => s.membershipId === memberId && s.id !== excludeId).reduce((n, s) => n + paidOf(s), 0);
+  return data.shifts.filter((s) => s.membershipId === memberId && s.id !== excludeId).reduce((n, s) => n + paidOf(s), data.planning?.hoursElsewhere[memberId] ?? 0);
+}
+
+/** "Close" means a short shift more would be overtime. */
+const CLOSE_HOURS = 4;
+
+export function overtimeStatus(hours: number, threshold: number | null): { kind: "ok" } | { kind: "close" | "over"; by: number } {
+  if (threshold === null) return { kind: "ok" };
+  if (hours > threshold) return { kind: "over", by: hours - threshold };
+  if (threshold - hours <= CLOSE_HOURS) return { kind: "close", by: threshold - hours };
+  return { kind: "ok" };
 }
 
 export function defaultLocation(data: BoardData, memberId: string | null, shift?: BoardShift) {

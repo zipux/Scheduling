@@ -20,6 +20,9 @@ const fmtDay = (v: ShiftView) => formatInTimeZone(new Date(v.startsAt), v.tz, "E
 const fmtTime = (iso: string, tz: string) => showPlannedTime(new Date(iso), tz);
 const range = (v: ShiftView) => `${fmtTime(v.startsAt, v.tz)}–${fmtTime(v.endsAt, v.tz)}`;
 
+/** An open shift in a message: "Fri 11 Dec, 5 PM–10 PM, Server at King St". */
+export const describeOpenShift = (v: ShiftView) => `${fmtDay(v)}, ${range(v)}, ${v.positionName ? `${v.positionName} at ` : ""}${v.locationName}`;
+
 export function diffShift(before: ShiftView | null, after: ShiftView | null): ShiftChange | null {
   if (!before && !after) return null;
   if (!before) return { kind: "added", after: after! };

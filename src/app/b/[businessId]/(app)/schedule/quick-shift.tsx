@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { createShiftsAction, deleteShiftAction, previewWarningsAction, updateShiftAction } from "./actions";
 import { dayStatus, defaultLocation, fmtHours, nextCell, paidOf, suggestionsFor, weekHours } from "./planning";
 import type { BoardData, BoardShift } from "./types";
+import { useUndoToast } from "./undo-toast";
 
 export interface QuickDraft {
   start: string;
@@ -72,6 +73,7 @@ export function QuickShift({
   const tw = useTranslations("warnings");
   const locale = useLocale();
   const router = useRouter();
+  const undoToast = useUndoToast(data.businessId);
   const { pending, run } = useAction();
   const { position, panelRef, handleRef, handleProps } = useDragPanel(placed, onPlaced);
   const { memberId, date, shift } = target;
@@ -164,17 +166,23 @@ export function QuickShift({
     if (!valid) return;
     const others = sameDays.filter((d) => d !== date);
     const total = 1 + others.length;
-    run<unknown>(
+    run<{ updatedAt: string | null; ids: string[] }>(
       async () => {
+        let updatedAt: string | null = null;
         if (shift) {
           const r = await updateShiftAction(data.businessId, { ...payload(date), id: shift.id });
-          if (!r.ok || !others.length) return r;
-          return createShiftsAction(data.businessId, { shifts: others.map(payload) });
+          if (!r.ok) return r;
+          updatedAt = r.data.updatedAt;
+          if (!others.length) return { ok: true, data: { updatedAt, ids: [] } };
         }
-        return createShiftsAction(data.businessId, { shifts: [date, ...others].map(payload) });
+        const r = await createShiftsAction(data.businessId, { shifts: (shift ? others : [date, ...others]).map(payload) });
+        return r.ok ? { ok: true, data: { updatedAt, ids: r.data.ids } } : r;
       },
-      () => {
-        toast.success(total > 1 ? t("savedMany", { count: total }) : shift ? ts("saved") : ts("created"));
+      ({ updatedAt, ids }) => {
+        const message = total > 1 ? t("savedMany", { count: total }) : shift ? ts("saved") : ts("created");
+        if (shift && updatedAt) undoToast(message, { revert: { shift, updatedAt }, removeIds: ids });
+        else if (ids.length > 1) undoToast(message, { removeIds: ids });
+        else toast.success(message);
         router.refresh();
         if (moveOn && next) onOpenCell(next.memberId, next.date);
         else onClose();
@@ -243,8 +251,8 @@ export function QuickShift({
                     () => {
                       router.refresh();
                       onClose();
+                      undoToast(ts("deleted"), { restoreIds: [shift.id] });
                     },
-                    { success: ts("deleted") },
                   )
                 }
               >

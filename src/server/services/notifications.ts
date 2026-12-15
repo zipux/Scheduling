@@ -1,14 +1,18 @@
 import "server-only";
 import { z } from "zod";
 import type { BusinessContext } from "@/server/auth/context";
+import { OPEN_SHIFTS } from "./open-shifts";
 import { SCHEDULE_CHANGED } from "./schedule-notify";
 
-/** Notification types a person can opt out of by email (§9.1). In-app is always on. */
-export const NOTIFICATION_TYPES = ["schedule.changed", "request.pending", "request.reviewed", "announcement", "time.edited", "timesheet.approved"] as const;
+/** Types that wait for a quiet period and go out as one message. */
+export const BATCHED_TYPES = [SCHEDULE_CHANGED, OPEN_SHIFTS];
 
-/** The bell: everything except schedule batches still waiting to be flushed. */
+/** Notification types a person can opt out of by email (§9.1). In-app is always on. */
+export const NOTIFICATION_TYPES = ["schedule.changed", "shifts.open", "request.pending", "request.reviewed", "announcement", "time.edited", "timesheet.approved"] as const;
+
+/** The bell: everything except batches still waiting to be flushed. */
 function visible(ctx: BusinessContext) {
-  return { membershipId: ctx.membership.id, NOT: { type: SCHEDULE_CHANGED, flushAfter: { not: null } } };
+  return { membershipId: ctx.membership.id, NOT: { type: { in: BATCHED_TYPES }, flushAfter: { not: null } } };
 }
 
 export async function myNotifications(ctx: BusinessContext, take = 30) {

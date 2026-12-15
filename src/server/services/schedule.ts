@@ -25,10 +25,13 @@ import {
   type ScheduleWarning,
   type WShift,
 } from "@/lib/schedule-warnings";
+import { isEligibleFor } from "@/lib/eligibility";
 import { wageOn, type WageRow } from "@/lib/wages";
 import type { WeekPlanning } from "@/lib/shift-suggestions";
+import { Prisma } from "@/generated/prisma/client";
+import { enqueueOpenShifts } from "./open-shifts";
 import { enqueueScheduleChange, loadShiftForNotify, weekOfShift } from "./schedule-notify";
-import { checkEligible } from "./requests/common";
+import { checkEligible, eligibilityShift, loadCandidates } from "./requests/common";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Input schemas
@@ -77,8 +80,11 @@ type ShiftLike = {
   locationId: string;
 };
 
-/** Loads everything the warning engine needs for a batch of shifts, in a few queries. */
-export async function warningsFor(ctx: BusinessContext, shifts: ShiftLike[]): Promise<Map<string, ScheduleWarning[]>> {
+/**
+ * Loads everything the warning engine needs for a batch of shifts, in a few queries.
+ * `ignoreId` leaves out a stored shift, for "what if someone else worked this one?".
+ */
+export async function warningsFor(ctx: BusinessContext, shifts: ShiftLike[], ignoreId?: string | null): Promise<Map<string, ScheduleWarning[]>> {
   const result = new Map<string, ScheduleWarning[]>();
   const assigned = shifts.filter((s) => s.membershipId);
   if (!assigned.length) return result;
@@ -88,7 +94,7 @@ export async function warningsFor(ctx: BusinessContext, shifts: ShiftLike[]): Pr
 
   const [personShifts, timeOff, availability, profiles, positions, locations, rules] = await Promise.all([
     ctx.db.shift.findMany({
-      where: { membershipId: { in: people }, deletedAt: null, startsAt: { lt: to }, endsAt: { gt: from } },
+      where: { membershipId: { in: people }, deletedAt: null, startsAt: { lt: to }, endsAt: { gt: from }, ...(ignoreId ? { NOT: { id: ignoreId } } : {}) },
       select: { id: true, membershipId: true, startsAt: true, endsAt: true, breakMinutes: true, positionId: true, locationId: true },
     }),
     ctx.db.timeOffRequest.findMany({
@@ -184,6 +190,42 @@ export async function previewWarnings(ctx: BusinessContext, input: ShiftInput & 
   return { warnings, ineligible };
 }
 
+/**
+ * Who could work these hours: everyone who passes the §6.0 rule (position, location, age,
+ * not already working, not off), people with nothing in the way first, then fewest hours
+ * that week. Hours count every location, like the overtime warning does.
+ */
+export async function shiftCandidates(ctx: BusinessContext, input: ShiftInput & { id?: string | null }) {
+  assertCan(ctx, "schedule.edit");
+  const { location, startsAt, endsAt } = await resolveInput(ctx, { ...input, membershipId: null });
+  const shift = { id: input.id ?? "__new__", startsAt, endsAt, breakMinutes: input.breakMinutes, positionId: input.positionId, locationId: input.locationId };
+  const [people, target] = await Promise.all([loadCandidates(ctx.db, { status: "active", accessRevokedAt: null }, shift), eligibilityShift(ctx, shift)]);
+  const able = people.filter((p) => isEligibleFor(p, target).eligible).map((p) => p.membershipId);
+  const [warnings, hours] = await Promise.all([
+    warningsFor(ctx, able.map((membershipId) => ({ ...shift, id: `__candidate__${membershipId}`, membershipId })), input.id),
+    plannedHours(ctx, weekOfShift(shift, location.timezone), able, input.id ? { NOT: { id: input.id } } : {}),
+  ]);
+  return {
+    shiftHours: paidHours(shift),
+    people: able
+      .map((id) => ({ id, hours: hours[id] ?? 0, warnings: warnings.get(`__candidate__${id}`) ?? [] }))
+      .sort((a, b) => Number(a.warnings.length > 0) - Number(b.warnings.length > 0) || a.hours - b.hours),
+  };
+}
+
+/** Planned paid hours per person in a Monday-start week, drafts included. */
+async function plannedHours(ctx: BusinessContext, weekStart: string, memberIds: string[], extra: Prisma.ShiftWhereInput = {}) {
+  const { from, to } = weekWindow(weekStart);
+  const rows = await ctx.db.shift.findMany({
+    where: { membershipId: { in: memberIds }, deletedAt: null, startsAt: { gte: from, lt: to }, ...extra },
+    select: { membershipId: true, startsAt: true, endsAt: true, breakMinutes: true, location: { select: { timezone: true } } },
+  });
+  const days = new Set(weekDays(weekStart));
+  const out: Record<string, number> = {};
+  for (const s of rows) if (days.has(dateKeyInTz(s.startsAt, s.location.timezone))) out[s.membershipId!] = (out[s.membershipId!] ?? 0) + paidHours(s);
+  return out;
+}
+
 export async function createShift(ctx: BusinessContext, input: ShiftInput) {
   assertCan(ctx, "schedule.edit");
   const { startsAt, endsAt } = await resolveInput(ctx, input);
@@ -203,8 +245,10 @@ export async function createShift(ctx: BusinessContext, input: ShiftInput) {
   return { id: shift.id, warnings: (await warningsFor(ctx, [shift])).get(shift.id) ?? [] };
 }
 
-export async function updateShift(ctx: BusinessContext, id: string, input: ShiftInput) {
+/** `unchangedSince` is for Undo: refuses when someone has changed the shift since. */
+export async function updateShift(ctx: BusinessContext, id: string, input: ShiftInput, unchangedSince?: string) {
   const before = await loadEditable(ctx, id);
+  if (unchangedSince && before.updatedAt.toISOString() !== unchangedSince) throw new UserError("This shift has changed since, so it wasn't undone.");
   const { location, startsAt, endsAt } = await resolveInput(ctx, input);
   if (before.status === "published") {
     // Tell both the old and the new assignee, with what they saw before.
@@ -224,10 +268,14 @@ export async function updateShift(ctx: BusinessContext, id: string, input: Shift
       endsAt,
       breakMinutes: input.breakMinutes,
       notes: input.notes || null,
-      geofenceOverride: input.geofenceOverride ?? undefined,
+      // Back to the location's own area has to clear the old setting, not skip it.
+      geofenceOverride: input.geofenceOverride ?? Prisma.DbNull,
     },
+    include: { location: { select: { timezone: true } } },
   });
-  return { id: shift.id, warnings: (await warningsFor(ctx, [shift])).get(shift.id) ?? [] };
+  const differs = (["membershipId", "locationId", "positionId"] as const).some((k) => before[k] !== shift[k]) || +before.startsAt !== +startsAt || +before.endsAt !== +endsAt;
+  if (differs) await enqueueOpenShifts(ctx, [shift], [before.membershipId]);
+  return { id: shift.id, updatedAt: shift.updatedAt.toISOString(), warnings: (await warningsFor(ctx, [shift])).get(shift.id) ?? [] };
 }
 
 /** Drag & drop: move to another day and/or person, keeping local start/end times. */
@@ -247,14 +295,12 @@ export async function moveShift(ctx: BusinessContext, id: string, to: { date: st
   });
 }
 
+/** Soft-deletes, so it can be undone (undoScheduleChange). */
 export async function deleteShift(ctx: BusinessContext, id: string) {
   const s = await loadEditable(ctx, id);
-  if (s.status === "draft") {
-    await ctx.db.shift.delete({ where: { id } });
-    return;
-  }
-  await enqueueScheduleChange(ctx.db, s, id, [s.membershipId], weekOfShift(s, s.location.timezone));
+  if (s.status === "published") await enqueueScheduleChange(ctx.db, s, id, [s.membershipId], weekOfShift(s, s.location.timezone));
   await ctx.db.shift.update({ where: { id }, data: { deletedAt: new Date() } });
+  if (s.status === "draft") return;
   await audit({ businessId: ctx.businessId, actorUserId: ctx.userId, action: "SHIFT_DELETED", targetType: "Shift", targetId: id });
 }
 
@@ -296,6 +342,7 @@ export async function publishWeek(ctx: BusinessContext, input: z.infer<typeof we
   }
   const now = new Date();
   await ctx.db.shift.updateMany({ where: { id: { in: drafts.map((d) => d.id) } }, data: { status: "published", publishedAt: now } });
+  await enqueueOpenShifts(ctx, drafts.map((d) => ({ ...d, status: "published" })));
   await audit({
     businessId: ctx.businessId,
     actorUserId: ctx.userId,
@@ -421,17 +468,17 @@ export async function clearWeek(ctx: BusinessContext, input: z.infer<typeof week
   return { cleared: ids.length, ids };
 }
 
-/** How long Clear week and Copy week can be undone. */
+/** How long deleting a shift, Clear week and Copy week can be undone. */
 const UNDO_WINDOW_MS = 60 * 60_000;
 
 export const undoScheduleSchema = z.object({
-  /** Shifts a clear removed: brought back. */
+  /** Deleted or cleared shifts: brought back. */
   restoreIds: z.array(z.string().min(1)).max(2000).default([]),
-  /** Draft shifts a copy created: deleted. */
+  /** Draft shifts just created: deleted. */
   removeIds: z.array(z.string().min(1)).max(2000).default([]),
 });
 
-/** Undo for Clear week and Copy week. */
+/** Undo for deleting a shift, Clear week and Copy week. */
 export async function undoScheduleChange(ctx: BusinessContext, input: z.infer<typeof undoScheduleSchema>) {
   assertCan(ctx, "schedule.edit");
   const allowed = await accessibleLocationIds(ctx);
@@ -575,7 +622,7 @@ export async function loadPlanning(
   const from = dayStart(days[0]);
   const to = dayStart(addDaysKey(days[6], 1));
   const prevDays = weekDays(addDaysKey(weekStart, -7));
-  const [rules, timeOff, prev, payRules] = await Promise.all([
+  const [rules, timeOff, prev, payRules, hoursElsewhere] = await Promise.all([
     ctx.db.availabilityRule.findMany({ where: { membershipId: { in: memberIds }, status: "approved" } }),
     ctx.db.timeOffRequest.findMany({
       where: { membershipId: { in: memberIds }, status: "approved", startsAt: { lt: to }, endsAt: { gt: from } },
@@ -583,6 +630,7 @@ export async function loadPlanning(
     }),
     shiftsInWeek(ctx, prevDays[0], locations),
     ctx.db.payRules.findUnique({ where: { businessId: ctx.businessId } }),
+    plannedHours(ctx, weekStart, memberIds, { locationId: { notIn: locations.map((l) => l.id) } }),
   ]);
   const availability: WeekPlanning["availability"] = {};
   const off: WeekPlanning["timeOff"] = {};
@@ -621,6 +669,7 @@ export async function loadPlanning(
       locationId: s.locationId,
       breakMinutes: s.breakMinutes,
     })),
+    hoursElsewhere,
     minPaidHours: num(payRules?.minimumDailyPayHours),
     weeklyThresholdHours: num(payRules?.weeklyThresholdHours),
   };

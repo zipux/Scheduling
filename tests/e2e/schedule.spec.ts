@@ -252,6 +252,65 @@ test.describe("Phase 4 — scheduling", () => {
     await expect(full).toHaveCount(0);
   });
 
+  test("an open shift: pick from who could work it, then undo a change, a move and a delete", async ({ page }, info) => {
+    test.skip(info.project.name !== "desktop", "desktop only: mutates shared seed data");
+    const base = await signInToBusiness(page, "manager@maple.example.com");
+    const week = addDays(mondayOf(new Date()), 7 * 9);
+    await openSchedule(page, base, `?week=${week}`);
+    const grid = page.getByTestId("schedule-grid");
+    const row = (name: RegExp) => grid.getByRole("row", { name });
+    const undo = (message: string) => page.locator("[data-sonner-toast]").filter({ hasText: message }).getByRole("button", { name: "Undo" }).first().click();
+
+    await row(/Open shifts/).getByRole("button", { name: /^Add shift for Open shifts on Tue/ }).click();
+    const d = page.getByRole("dialog");
+    await d.getByLabel("Position").selectOption({ label: "Server" });
+    const list = d.getByTestId("who-can-work").filter({ visible: true });
+    await expect(list.getByRole("button", { name: /Emma Server/ })).toContainText("0 h → 8 h this week");
+    // Noah works in the kitchen.
+    await expect(list.getByRole("button", { name: /Noah Cook/ })).toHaveCount(0);
+    await d.getByRole("button", { name: "Create" }).click();
+    await expect(row(/Open shifts/).getByTestId("shift-chip")).toHaveCount(1);
+
+    await page.getByRole("button", { name: /^Publish 1 shift$/ }).click();
+    await expect(page.getByTestId("publish-open")).toContainText("1 open shift is included");
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+
+    // Fill it from the list: the hours beside the name follow.
+    await expect(row(/Emma Server/).getByTestId("week-hours")).toHaveText("0 h");
+    await row(/Open shifts/).getByTestId("shift-chip").click();
+    await list.getByRole("button", { name: /Emma Server/ }).click();
+    await expect(d.getByTestId("person-panel")).toBeVisible();
+    await d.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(row(/Emma Server/).getByTestId("week-hours")).toHaveText("8 h");
+    await undo("Shift saved.");
+    await expect(row(/Open shifts/).getByTestId("shift-chip")).toHaveCount(1);
+    await expect(row(/Emma Server/).getByTestId("week-hours")).toHaveText("0 h");
+
+    // Dragged to the wrong person, and back.
+    const cell = row(/Gina General/).locator("td").nth(3);
+    // In small steps, as a hand does: the grid only accepts a drop after "drag over" events.
+    // Gina is near the top of the list, so both rows fit on screen however long it gets.
+    await row(/Open shifts/).scrollIntoViewIfNeeded();
+    await cell.scrollIntoViewIfNeeded();
+    const from = (await row(/Open shifts/).getByTestId("shift-chip").boundingBox())!;
+    const to = (await cell.boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+    await page.mouse.up();
+    await expect(cell.getByTestId("shift-chip")).toHaveCount(1);
+    await undo("Shift moved.");
+    await expect(cell.getByTestId("shift-chip")).toHaveCount(0);
+    await expect(row(/Open shifts/).locator("td").nth(1).getByTestId("shift-chip")).toHaveCount(1);
+
+    // Deleted by mistake, and back.
+    await row(/Open shifts/).getByTestId("shift-chip").click();
+    await d.getByRole("button", { name: "Delete" }).click();
+    await expect(row(/Open shifts/).getByTestId("shift-chip")).toHaveCount(0);
+    await undo("Shift deleted.");
+    await expect(row(/Open shifts/).getByTestId("shift-chip")).toHaveCount(1);
+  });
+
   test("a name in the grid opens that person's page under People", async ({ page }, info) => {
     test.skip(info.project.name !== "desktop", "the grid of names is on larger screens");
     const base = await signInToBusiness(page, "manager@maple.example.com");

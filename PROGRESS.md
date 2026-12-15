@@ -251,3 +251,10 @@ The four tests listed above no longer depend on the day they run:
 
 - Phone, address and emergency contact can be changed after onboarding: by the person on Account → My details, and on their page under People by themselves or a manager senior to them. This was missing from Phase 2 (§10 Account, §3 `employees.edit`).
 - Every time is shown on the 12-hour clock, and on computers the time boxes are 12-hour too (`src/lib/clock-format.ts`, `src/components/app/time-input.tsx`).
+
+## Filling open shifts, undo, weekly hours (2026-12-14)
+
+- Fixed: switching a shift's off-site setting back to the location's own area was ignored when saving.
+- Open shifts: the editor lists who could work them, and staff who could take one are told after publishing (`src/server/services/open-shifts.ts`).
+- Undo after deleting, moving or editing one shift; weekly hours and overtime flag under each name.
+- Not done, suggested to the owner: minimum staffing levels, quick view on phones, publishing part of a week, warning when two managers edit the same shift, position filter, printable week.

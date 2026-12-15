@@ -4,6 +4,7 @@ import { accessibleLocationIds, type BusinessContext } from "@/server/auth/conte
 import { UserError } from "@/server/action";
 import { audit } from "@/server/audit";
 import { isEligibleFor } from "@/lib/eligibility";
+import { enqueueOpenShifts } from "../open-shifts";
 import { enqueueScheduleChange, loadShiftForNotify, weekOfShift } from "../schedule-notify";
 import { assertCanReview, checkEligible, eligibilityShift, ineligibleMessage, isUniqueViolation, loadCandidate, notify, notifyApprovers } from "./common";
 import { filterReviewable } from "./timeoff";
@@ -63,6 +64,7 @@ export async function dropShift(ctx: BusinessContext, shiftId: string) {
     // No approval needed: the shift becomes an open shift right away.
     await enqueueScheduleChange(ctx.db, s, s.id, [ctx.membership.id], weekOfShift(s, s.location.timezone));
     if (!(await transfer(ctx.db, s, ctx.membership.id, null))) throw new UserError("This shift changed. Refresh and try again.");
+    await enqueueOpenShifts(ctx, [{ ...s, membershipId: null }]);
   } else {
     // Offered to eligible staff while the dropper stays responsible.
     await ctx.db.shift.update({ where: { id: s.id }, data: { claimGeneration: { increment: 1 } } });
@@ -237,6 +239,7 @@ export async function reviewTrade(ctx: BusinessContext, input: z.infer<typeof re
       if (!(await transfer(tx, s, req.fromMembershipId, null))) throw new UserError("This shift has changed.");
       await tx.shiftTradeRequest.update({ where: { id: req.id }, data: { status: "approved", reviewerId: ctx.membership.id, reviewerNote: input.note || null, reviewedAt: new Date() } });
     });
+    await enqueueOpenShifts(ctx, [{ ...s, membershipId: null }], [req.fromMembershipId]);
   } else {
     await executeSwap(ctx, req);
   }

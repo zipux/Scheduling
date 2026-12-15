@@ -21,6 +21,8 @@ import { createShiftAction, deleteShiftAction, previewWarningsAction, updateShif
 import { PersonPanel } from "./person-panel";
 import type { QuickDraft } from "./quick-shift";
 import type { BoardData, BoardShift } from "./types";
+import { useUndoToast } from "./undo-toast";
+import { useCandidates, WhoCanWork } from "./who-can-work";
 
 export interface EditorSeed {
   shift?: BoardShift;
@@ -47,6 +49,7 @@ export function ShiftEditor({
   const t = useTranslations("schedule");
   const tw = useTranslations("warnings");
   const router = useRouter();
+  const undoToast = useUndoToast(data.businessId);
   const { pending, fieldErrors, run } = useAction();
   const { position, panelRef, handleRef, handleProps } = useDragPanel();
   const s = seed?.shift;
@@ -119,8 +122,19 @@ export function ShiftEditor({
     return score(b) - score(a) || a.name.localeCompare(b.name);
   });
 
-  // The side panel needs a person and a day inside the week on screen.
-  const panel = !!data.planning && !!v.membershipId && data.days.includes(v.date);
+  // Beside the form: who could work this while nobody is chosen, otherwise that person's
+  // day and week (which needs a day inside the week on screen).
+  const [finding, setFinding] = useState(false);
+  const finder = !!data.planning && (!v.membershipId || finding);
+  const personPanel = !!data.planning && !!v.membershipId && !finding && data.days.includes(v.date);
+  const panel = finder || personPanel;
+  const ready = !!v.date && !!v.locationId && /^\d{2}:\d{2}$/.test(v.start) && /^\d{2}:\d{2}$/.test(v.end) && v.start !== v.end;
+  const found = useCandidates(data.businessId, payload, s?.id, finder && ready);
+  const pick = (id: string) => {
+    set("membershipId")(id);
+    setFinding(false);
+  };
+  const finderProps = { data, found, ready, hasPosition: !!v.positionId, onPick: pick };
 
   const done = () => {
     onClose();
@@ -162,7 +176,14 @@ export function ShiftEditor({
           className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
-            if (s) run<unknown>(() => updateShiftAction(data.businessId, { ...payload, id: s.id }), done, { success: t("saved") });
+            if (s)
+              run(
+                () => updateShiftAction(data.businessId, { ...payload, id: s.id }),
+                (r) => {
+                  done();
+                  undoToast(t("saved"), { revert: { shift: s, updatedAt: r.updatedAt } });
+                },
+              );
             else run<unknown>(() => createShiftAction(data.businessId, payload), done, { success: t("created") });
           }}
         >
@@ -223,6 +244,8 @@ export function ShiftEditor({
             </NativeSelect>
             <FieldError errors={fieldErrors.membershipId} />
           </div>
+          {/* On a phone the list sits under the choice it helps with; on a computer it's beside the form. */}
+          {finder && <WhoCanWork {...finderProps} className="sm:hidden" />}
           {shownIneligible.length > 0 && (
             <p role="status" className="rounded-md bg-muted p-2 text-sm" data-testid="editor-ineligible">
               {t("notEligible", { reasons: shownIneligible.map((r) => t(`ineligible.${r}`)).join(", ") })}
@@ -266,7 +289,15 @@ export function ShiftEditor({
             </div>
           </details>
         </form>
-        {panel && <PersonPanel data={data} memberId={v.membershipId} date={v.date} draft={payload} excludeId={s?.id} />}
+        {finder && <WhoCanWork {...finderProps} className="hidden self-start sm:block" />}
+        {personPanel && (
+          <div className="space-y-2">
+            <PersonPanel data={data} memberId={v.membershipId} date={v.date} draft={payload} excludeId={s?.id} />
+            <Button type="button" variant="outline" size="sm" className="h-auto min-h-9 w-full whitespace-normal" onClick={() => setFinding(true)}>
+              {t("who.others")}
+            </Button>
+          </div>
+        )}
         </div>
         <DialogFooter>
           {s && (
@@ -275,7 +306,15 @@ export function ShiftEditor({
               variant="destructive"
               disabled={pending}
               className="sm:mr-auto"
-              onClick={() => run(() => deleteShiftAction(data.businessId, { id: s.id }), done, { success: t("deleted") })}
+              onClick={() =>
+                run(
+                  () => deleteShiftAction(data.businessId, { id: s.id }),
+                  () => {
+                    done();
+                    undoToast(t("deleted"), { restoreIds: [s.id] });
+                  },
+                )
+              }
             >
               {t("delete")}
             </Button>
