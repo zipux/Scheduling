@@ -18,6 +18,7 @@ import type { ScheduleWarning } from "@/lib/schedule-warnings";
 import { clockRange, shortClock } from "@/lib/clock-format";
 import { cn } from "@/lib/utils";
 import { createShiftsAction, deleteShiftAction, previewWarningsAction, updateShiftAction } from "./actions";
+import { ConflictNotice, type Conflict } from "./conflict-notice";
 import { dayStatus, defaultLocation, fmtHours, nextCell, paidOf, suggestionsFor, weekHours } from "./planning";
 import type { BoardData, BoardShift } from "./types";
 import { useUndoToast } from "./undo-toast";
@@ -162,23 +163,29 @@ export function QuickShift({
     return null;
   }
 
-  function save(moveOn: boolean) {
+  // Someone else changed the shift after this opened: shown, never saved over silently.
+  const [conflict, setConflict] = useState<(Conflict & { moveOn: boolean }) | null>(null);
+
+  function save(moveOn: boolean, force = false) {
     if (!valid) return;
     const others = sameDays.filter((d) => d !== date);
     const total = 1 + others.length;
-    run<{ updatedAt: string | null; ids: string[] }>(
+    run<{ updatedAt: string | null; ids: string[]; conflict?: Conflict["info"] }>(
       async () => {
         let updatedAt: string | null = null;
         if (shift) {
-          const r = await updateShiftAction(data.businessId, { ...payload(date), id: shift.id });
+          const r = await updateShiftAction(data.businessId, { ...payload(date), id: shift.id, seen: force ? undefined : shift.version });
           if (!r.ok) return r;
+          // Nothing else is created until the scheduler decides.
+          if (r.data.conflict) return { ok: true, data: { updatedAt, ids: [], conflict: r.data.conflict } };
           updatedAt = r.data.updatedAt;
           if (!others.length) return { ok: true, data: { updatedAt, ids: [] } };
         }
         const r = await createShiftsAction(data.businessId, { shifts: (shift ? others : [date, ...others]).map(payload) });
         return r.ok ? { ok: true, data: { updatedAt, ids: r.data.ids } } : r;
       },
-      ({ updatedAt, ids }) => {
+      ({ updatedAt, ids, conflict: found }) => {
+        if (found) return setConflict({ action: "save", info: found, moveOn });
         const message = total > 1 ? t("savedMany", { count: total }) : shift ? ts("saved") : ts("created");
         if (shift && updatedAt) undoToast(message, { revert: { shift, updatedAt }, removeIds: ids });
         else if (ids.length > 1) undoToast(message, { removeIds: ids });
@@ -186,6 +193,19 @@ export function QuickShift({
         router.refresh();
         if (moveOn && next) onOpenCell(next.memberId, next.date);
         else onClose();
+      },
+    );
+  }
+
+  function remove(force = false) {
+    if (!shift) return;
+    run(
+      () => deleteShiftAction(data.businessId, { id: shift.id, seen: force ? undefined : shift.version }),
+      (r) => {
+        if (r.conflict) return setConflict({ action: "delete", info: r.conflict, moveOn: false });
+        router.refresh();
+        onClose();
+        undoToast(ts("deleted"), { restoreIds: [shift.id] });
       },
     );
   }
@@ -245,16 +265,7 @@ export function QuickShift({
                 size="icon-sm"
                 aria-label={ts("delete")}
                 disabled={pending}
-                onClick={() =>
-                  run(
-                    () => deleteShiftAction(data.businessId, { id: shift.id }),
-                    () => {
-                      router.refresh();
-                      onClose();
-                      undoToast(ts("deleted"), { restoreIds: [shift.id] });
-                    },
-                  )
-                }
+                onClick={() => remove()}
               >
                 <Trash2 aria-hidden />
               </Button>
@@ -441,6 +452,18 @@ export function QuickShift({
             )}
           </div>
 
+          {conflict && (
+            <ConflictNotice
+              className="mx-3 mb-3"
+              conflict={conflict}
+              pending={pending}
+              onForce={() => (conflict.action === "save" ? save(conflict.moveOn, true) : remove(true))}
+              onDiscard={() => {
+                router.refresh();
+                onClose();
+              }}
+            />
+          )}
           <div className="flex flex-wrap items-center gap-2 border-t bg-muted/30 p-3">
             <Button type="button" variant="ghost" size="sm" className="mr-auto" onClick={() => onFullDetails(target, draft)}>
               <Maximize2 aria-hidden />

@@ -4,7 +4,8 @@ import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { ChevronLeft, ChevronRight, Plus, Send, TriangleAlert, LayoutTemplate, Info } from "lucide-react";
+import { toast } from "sonner";
+import { ChevronLeft, ChevronRight, Plus, Printer, Send, TriangleAlert, LayoutTemplate, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -39,6 +40,18 @@ function subscribeDirection(cb: () => void) {
   };
 }
 const readDirection = (): Direction => (window.localStorage.getItem(DIRECTION_KEY) === "person" ? "person" : "day");
+
+/** Positions to show, remembered per business in this browser. Empty means all. */
+const POSITIONS_EVENT = "schedule.positions";
+const positionsKey = (businessId: string) => `schedule.positions.${businessId}`;
+function subscribePositions(cb: () => void) {
+  window.addEventListener(POSITIONS_EVENT, cb);
+  window.addEventListener("storage", cb);
+  return () => {
+    window.removeEventListener(POSITIONS_EVENT, cb);
+    window.removeEventListener("storage", cb);
+  };
+}
 
 /** Cell background for a person's availability that day. */
 function statusClass(st: DayStatus) {
@@ -78,7 +91,7 @@ function ShiftChip({
           <span className="whitespace-nowrap">{shortClock(s.start)}–</span>
           <span className="inline-block whitespace-nowrap">{shortClock(s.end)}</span>
         </span>
-        {s.warnings.length > 0 && <TriangleAlert className="size-3.5 shrink-0 text-amber-600" aria-label={t("hasWarnings")} />}
+        {s.warnings.length > 0 && <TriangleAlert className="size-3.5 shrink-0 text-amber-600 print:hidden" aria-label={t("hasWarnings")} />}
       </span>
       {memberName && <span className="block truncate">{memberName}</span>}
       <span className="block truncate text-muted-foreground">
@@ -90,7 +103,7 @@ function ShiftChip({
         </Badge>
       )}
       {warnText.length > 0 && (
-        <ul className="mt-1 space-y-0.5 text-[11px] leading-tight text-amber-800 dark:text-amber-300" data-testid="shift-warnings">
+        <ul className="mt-1 space-y-0.5 text-[11px] leading-tight text-amber-800 dark:text-amber-300 print:hidden" data-testid="shift-warnings">
           {warnText.map((w, i) => (
             <li key={i}>⚠ {w}</li>
           ))}
@@ -103,7 +116,8 @@ function ShiftChip({
     s.status === "draft" && "border-dashed bg-muted/40",
     // Past shifts are muted by background, not opacity, so their text keeps its contrast.
     s.past && "bg-muted shadow-none",
-    s.warnings.length > 0 && "ring-amber-400",
+    s.warnings.length > 0 && "ring-amber-400 print:ring-border",
+    "print:break-inside-avoid print:shadow-none",
   );
   const style = { borderLeftColor: s.color };
   if (!onOpen) {
@@ -136,7 +150,7 @@ function WeekHours({ data, memberId }: { data: BoardData; memberId: string }) {
   const hours = fmtHours(total);
   const st = overtimeStatus(total, data.planning.weeklyThresholdHours);
   return (
-    <span className={cn("mt-0.5 block text-xs tabular-nums", st.kind === "ok" ? "text-muted-foreground" : "font-medium text-amber-800 dark:text-amber-300")} data-testid="week-hours">
+    <span className={cn("mt-0.5 block text-xs tabular-nums print:hidden", st.kind === "ok" ? "text-muted-foreground" : "font-medium text-amber-800 dark:text-amber-300")} data-testid="week-hours">
       {st.kind === "over" ? t("weekHoursOver", { hours, over: fmtHours(st.by) }) : st.kind === "close" ? t("weekHoursClose", { hours, left: fmtHours(st.by) }) : t("weekHours", { hours })}
     </span>
   );
@@ -169,6 +183,28 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
   const [day, setDay] = useState(data.days.includes(data.today) ? data.today : data.days[0]);
   const [dragOver, setDragOver] = useState<string | null>(null);
 
+  const storedPositions = useSyncExternalStore(
+    subscribePositions,
+    () => window.localStorage.getItem(positionsKey(data.businessId)) ?? "",
+    () => "",
+  );
+  // Only positions somebody here has or works this week, and only worth a filter with two or more.
+  const used = new Set([...data.members.flatMap((m) => m.positionIds), ...data.shifts.map((s) => s.positionId)]);
+  const filterChoices = data.positions.filter((p) => used.has(p.id));
+  const picked = storedPositions.split(",").filter((id) => filterChoices.some((p) => p.id === id));
+  const filtering = filterChoices.length > 1 && picked.length > 0;
+  const setPicked = (ids: string[]) => {
+    window.localStorage.setItem(positionsKey(data.businessId), ids.join(","));
+    window.dispatchEvent(new Event(POSITIONS_EVENT));
+  };
+  const shown = (s: BoardShift) => !filtering || (!!s.positionId && picked.includes(s.positionId));
+  // People with a chosen position, and anyone working one of its shifts this week.
+  const visibleMembers = filtering
+    ? data.members.filter((m) => m.positionIds.some((id) => picked.includes(id)) || data.shifts.some((s) => s.membershipId === m.id && shown(s)))
+    : data.members;
+  const pickedNames = filterChoices.filter((p) => picked.includes(p.id)).map((p) => p.name);
+  const visibleDrafts = data.shifts.some((s) => s.status === "draft" && shown(s));
+
   const all = data.scope.selected === "all";
   const showLocation = all || data.locations.length > 1;
   const base = `/b/${data.businessId}/schedule`;
@@ -190,27 +226,45 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
     const membershipId = rowId === OPEN ? null : rowId;
     if (!shift || (shift.date === date && shift.membershipId === membershipId)) return;
     run(
-      () => moveShiftAction(data.businessId, { id, date, membershipId }),
+      () => moveShiftAction(data.businessId, { id, date, membershipId, seen: shift.version }),
       (r) => {
         router.refresh();
+        // Changed by someone else since this page loaded: not moved, and the refresh shows why.
+        if (r.conflict) return void toast.error(t("conflict.notMoved"));
         undoToast(t("moved"), { revert: { shift, updatedAt: r.updatedAt } });
       },
     );
   }
 
-  const rows = [{ id: OPEN, name: t("openShifts") }, ...data.members.map((m) => ({ id: m.id, name: m.name }))];
+  const rows = [{ id: OPEN, name: t("openShifts") }, ...visibleMembers.map((m) => ({ id: m.id, name: m.name }))];
   const loaded = data.wages && data.wages.burdenPercent !== null ? Math.round(data.wages.week * (1 + data.wages.burdenPercent / 100)) : null;
 
   return (
-    <div>
+    <div className="print-schedule">
+      {/* Printed instead of the controls: what this sheet is. */}
+      <div className="mb-3 hidden print:block" data-testid="print-header">
+        <p className="text-lg font-semibold">
+          {data.businessName} · {data.locations.map((l) => l.name).join(", ")}
+        </p>
+        <p className="text-sm">
+          {[t("weekOf", { date: dayLabel(data.weekStart, "long") }), filtering ? pickedNames.join(", ") : null, t("print.printedOn", { date: dayLabel(data.today, "long") })]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+        {visibleDrafts && <p className="text-sm">{t("print.drafts")}</p>}
+      </div>
       {/* Header */}
-      <div className="mb-3 flex flex-wrap items-center gap-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2 print:hidden">
         <h1 className="mr-auto text-xl font-semibold md:text-2xl">{t("title")}</h1>
+        <Button variant="outline" className="hidden md:inline-flex" onClick={() => window.print()}>
+          <Printer aria-hidden />
+          {t("print.button")}
+        </Button>
         <Link href={`${base}?view=mine`} className="inline-flex h-11 items-center rounded-lg border px-3 text-sm md:h-9">
           {t("myShifts")}
         </Link>
       </div>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2 print:hidden">
         <div className="flex items-center gap-1">
           <Link href={href({ week: data.prevWeek })} aria-label={t("prevWeek")} className="inline-flex size-11 items-center justify-center rounded-lg border md:size-9">
             <ChevronLeft className="size-4" />
@@ -264,7 +318,7 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
 
       {/* Scheduled wages (§5.3) — never labelled "labour cost". */}
       {data.wages && (
-        <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-muted/50 px-3 py-2 text-sm" data-testid="scheduled-wages">
+        <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-muted/50 px-3 py-2 text-sm print:hidden" data-testid="scheduled-wages">
           <span>
             {t("scheduledWages")}: <strong className="tabular-nums">{formatCents(data.wages.week, data.wages.currency)}</strong>
           </span>
@@ -281,8 +335,31 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
         </div>
       )}
 
+      {filterChoices.length > 1 && (
+        <div role="group" aria-label={t("filter.label")} className="mb-3 flex flex-wrap items-center gap-1 print:hidden" data-testid="position-filter">
+          {[{ id: null, name: t("filter.all"), color: null }, ...filterChoices].map((p) => {
+            const on = p.id === null ? !filtering : picked.includes(p.id);
+            return (
+              <button
+                key={p.id ?? "all"}
+                type="button"
+                aria-pressed={on}
+                onClick={() => setPicked(p.id === null ? [] : on ? picked.filter((x) => x !== p.id) : [...picked, p.id])}
+                className={cn(
+                  "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-sm md:min-h-8 md:text-xs",
+                  on ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted",
+                )}
+              >
+                {p.color && <span className="size-2 rounded-full ring-1 ring-background" style={{ background: p.color }} aria-hidden />}
+                {p.name}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {planning && (
-        <ul className="mb-2 hidden flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground md:flex" aria-label={t("legend.title")}>
+        <ul className="mb-2 hidden flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground md:flex print:hidden" aria-label={t("legend.title")}>
           <li className="flex items-center gap-1.5">
             <span className="size-3 rounded-sm bg-background ring-1 ring-border" aria-hidden />
             {t("legend.free")}
@@ -304,8 +381,8 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
       )}
 
       {/* Desktop grid: employees × days */}
-      <div className="hidden overflow-x-auto rounded-lg border md:block" data-testid="schedule-grid" tabIndex={0} role="region" aria-label={t("weekGrid")}>
-        <table className="w-full min-w-[900px] table-fixed border-collapse text-sm">
+      <div className="hidden overflow-x-auto rounded-lg border md:block print:block print:overflow-visible" data-testid="schedule-grid" tabIndex={0} role="region" aria-label={t("weekGrid")}>
+        <table className="w-full min-w-[900px] table-fixed border-collapse text-sm print:min-w-0 print:text-xs">
           <thead>
             <tr className="bg-muted/50">
               <th className="w-40 p-2 text-left font-medium">{t("employee")}</th>
@@ -319,7 +396,7 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
                     </Badge>
                   ))}
                   {data.wages && (
-                    <span className="block text-xs font-normal text-muted-foreground tabular-nums">{formatCents(data.wages.byDay[d] ?? 0, data.wages.currency)}</span>
+                    <span className="block text-xs font-normal text-muted-foreground tabular-nums print:hidden">{formatCents(data.wages.byDay[d] ?? 0, data.wages.currency)}</span>
                   )}
                 </th>
               ))}
@@ -327,7 +404,7 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-t align-top">
+              <tr key={r.id} className="border-t align-top print:break-inside-avoid">
                 <th scope="row" className="p-2 text-left font-normal">
                   {r.id === OPEN ? (
                     <span className="text-muted-foreground italic">{r.name}</span>
@@ -342,7 +419,7 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
                 </th>
                 {data.days.map((d) => {
                   const cellKey = `${r.id}|${d}`;
-                  const cell = data.shifts.filter((s) => s.date === d && (r.id === OPEN ? !s.membershipId : s.membershipId === r.id));
+                  const cell = data.shifts.filter((s) => s.date === d && (r.id === OPEN ? !s.membershipId : s.membershipId === r.id) && shown(s));
                   // People's cells open the quick view; open shifts keep the full editor.
                   const usesQuick = planning && r.id !== OPEN;
                   const st: DayStatus = usesQuick ? dayStatus(data, r.id, d) : { kind: "free" };
@@ -358,6 +435,7 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
                         statusClass(st),
                         dragOver === cellKey && "bg-primary/10",
                         active && "outline-2 -outline-offset-2 outline-primary",
+                        "print:bg-transparent print:bg-none",
                       )}
                       onDragOver={data.canEdit ? (e) => (e.preventDefault(), setDragOver(cellKey)) : undefined}
                       onDragLeave={() => setDragOver(null)}
@@ -377,7 +455,7 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
                           type="button"
                           aria-label={t("addFor", { name: r.name, date: dayLabel(d) })}
                           className={cn(
-                            "flex w-full items-center justify-center rounded text-muted-foreground hover:bg-muted/70",
+                            "flex w-full items-center justify-center rounded text-muted-foreground hover:bg-muted/70 print:hidden",
                             cell.length === 0 && usesQuick ? "min-h-12 text-xs" : "h-6",
                             (cell.length > 0 || !label) && "opacity-0 hover:opacity-100 focus:opacity-100",
                           )}
@@ -396,7 +474,7 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
       </div>
 
       {/* Mobile: day list */}
-      <div className="md:hidden" data-testid="schedule-day-list">
+      <div className="md:hidden print:hidden" data-testid="schedule-day-list">
         <div className="-mx-4 mb-3 flex gap-1 overflow-x-auto px-4 pb-1" role="tablist" aria-label={t("days")}>
           {data.days.map((d) => (
             <button
@@ -427,7 +505,7 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
           </p>
         )}
         {(() => {
-          const list = data.shifts.filter((s) => s.date === day).sort((a, b) => a.start.localeCompare(b.start));
+          const list = data.shifts.filter((s) => s.date === day && shown(s)).sort((a, b) => a.start.localeCompare(b.start));
           if (!list.length) return <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">{t("noShiftsDay")}</p>;
           return (
             <ul className="space-y-2">
@@ -454,7 +532,8 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
       {quick && (
         <QuickShift
           key={`${quick.memberId}|${quick.date}|${quick.shift?.id ?? "new"}|${quick.draft ? "draft" : ""}`}
-          data={data}
+          // "Save, then next" moves through the people on screen.
+          data={filtering ? { ...data, members: visibleMembers } : data}
           target={quick}
           direction={direction}
           placed={quickPosition}
@@ -479,7 +558,7 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
               ? ({ membershipId, date, draft }) => {
                   const keep = editor.shift && editor.shift.membershipId === membershipId && editor.shift.date === date ? editor.shift : undefined;
                   setEditor(null);
-                  if (data.members.some((m) => m.id === membershipId) && data.days.includes(date)) setQuick({ memberId: membershipId, date, shift: keep, draft });
+                  if (visibleMembers.some((m) => m.id === membershipId) && data.days.includes(date)) setQuick({ memberId: membershipId, date, shift: keep, draft });
                 }
               : undefined
           }

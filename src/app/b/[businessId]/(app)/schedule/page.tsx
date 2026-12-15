@@ -1,7 +1,7 @@
 import { getTranslations } from "next-intl/server";
 import { CalendarX2 } from "lucide-react";
 import { hasPermission, requireBusinessPage } from "@/server/auth/context";
-import { currentWeekStart, loadPlanning, loadWeek, templateTimes } from "@/server/services/schedule";
+import { currentWeekStart, loadPlanning, loadWeek, shiftVersion, templateTimes } from "@/server/services/schedule";
 import { resolveLocationScope } from "@/server/services/location-scope";
 import { hasCalendarFeed } from "@/server/platform/calendar";
 import { addDaysKey, dateKeyInTz, isDateKey, timeInTz, weekStartKey } from "@/lib/time";
@@ -56,6 +56,7 @@ export default async function SchedulePage({ params, searchParams }: PageProps<"
 
   const data: BoardData = {
     businessId,
+    businessName: ctx.business.name,
     weekStart,
     prevWeek: addDaysKey(weekStart, -7),
     nextWeek: addDaysKey(weekStart, 7),
@@ -83,6 +84,7 @@ export default async function SchedulePage({ params, searchParams }: PageProps<"
         // Persistent warnings: shown until resolved or the shift is in the past (§5.1).
         warnings: s.endsAt < now ? [] : (week.warnings.get(s.id) ?? []),
         geofenceOverride: (s.geofenceOverride as BoardData["shifts"][number]["geofenceOverride"]) ?? null,
+        version: shiftVersion(s),
       };
     }),
     members: week.members.map((m) => ({

@@ -143,3 +143,22 @@
 main:focus {
   outline: none;
 }
+
+/* The schedule's Print button: landscape, without the app's header and navigation (those
+   are marked print:hidden). A named page, so other pages print as before. */
+@page schedule {
+  size: landscape;
+  margin: 10mm;
+}
+@media print {
+  /* On the whole document: a change of named page mid-document forces a page break. */
+  body:has(.print-schedule) {
+    page: schedule;
+  }
+  [data-sonner-toaster] {
+    display: none !important;
+  }
+  .pb-tabbar {
+    padding-bottom: 0;
+  }
+}

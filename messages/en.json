@@ -747,6 +747,26 @@
       "clearPublished": "{count, plural, one {# of them is published, so that person will be told it was removed — unless you undo within 10 minutes.} other {# of them are published, so those people will be told — unless you undo within 10 minutes.}}",
       "clearConfirm": "{count, plural, one {Remove # shift} other {Remove # shifts}}",
       "cleared": "{count, plural, =0 {Nothing to clear.} one {Removed # shift.} other {Removed # shifts.}}"
+    },
+    "conflict": {
+      "changed": "Someone changed this shift at {time}, after you opened it.",
+      "now": "It's now:",
+      "deleted": "Someone deleted this shift after you opened it.",
+      "close": "Close",
+      "discard": "Discard my changes",
+      "keep": "Don't delete",
+      "saveAnyway": "Save mine anyway",
+      "deleteAnyway": "Delete anyway",
+      "notMoved": "Someone changed this shift since the schedule loaded, so it wasn't moved. The schedule is now up to date."
+    },
+    "filter": {
+      "label": "Show positions",
+      "all": "All positions"
+    },
+    "print": {
+      "button": "Print",
+      "printedOn": "Printed {date}",
+      "drafts": "Shifts marked Draft aren't published yet and may change."
     }
   },
   "warnings": {

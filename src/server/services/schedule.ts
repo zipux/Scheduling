@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { accessibleLocationIds, assertCan, hasPermission, type BusinessContext } from "@/server/auth/context";
 import { UserError } from "@/server/action";
@@ -174,6 +175,61 @@ async function loadEditable(ctx: BusinessContext, id: string) {
   const allowed = await accessibleLocationIds(ctx);
   if (!allowed.includes(shift.locationId)) throw new UserError("Shift not found.");
   return shift;
+}
+
+type VersionFields = Pick<
+  Prisma.ShiftGetPayload<object>,
+  "locationId" | "positionId" | "membershipId" | "startsAt" | "endsAt" | "breakMinutes" | "notes" | "geofenceOverride"
+>;
+
+/**
+ * What a scheduler's copy of a shift is compared with before saving over it: only what
+ * they can see and change. Not `updatedAt`, which also moves when a week is published or
+ * a shift becomes claimable again, without anything on screen changing.
+ */
+export function shiftVersion(s: VersionFields) {
+  const key = JSON.stringify([s.locationId, s.positionId, s.membershipId, +s.startsAt, +s.endsAt, s.breakMinutes, s.notes ?? "", s.geofenceOverride ?? null]);
+  return createHash("sha256").update(key).digest("base64url").slice(0, 16);
+}
+
+export type ShiftConflict =
+  | { deleted: true }
+  | {
+      deleted: false;
+      changedAt: string;
+      now: { date: string; start: string; end: string; member: string | null; position: string | null; location: string };
+    };
+
+/**
+ * Has someone changed the shift since the scheduler opened it (`seen` is the version they
+ * had)? Returns what it is now, or null when it's as they saw it.
+ */
+export async function shiftConflict(ctx: BusinessContext, id: string, seen: string): Promise<ShiftConflict | null> {
+  assertCan(ctx, "schedule.edit");
+  const s = await ctx.db.shift.findUnique({
+    where: { id },
+    include: {
+      location: { select: { name: true, timezone: true } },
+      position: { select: { name: true } },
+      membership: { select: { displayName: true, user: { select: { name: true } } } },
+    },
+  });
+  if (!s || !(await accessibleLocationIds(ctx)).includes(s.locationId)) throw new UserError("Shift not found.");
+  if (s.deletedAt) return { deleted: true };
+  if (shiftVersion(s) === seen) return null;
+  const tz = s.location.timezone;
+  return {
+    deleted: false,
+    changedAt: s.updatedAt.toISOString(),
+    now: {
+      date: dateKeyInTz(s.startsAt, tz),
+      start: timeInTz(s.startsAt, tz),
+      end: timeInTz(s.endsAt, tz),
+      member: s.membership ? (s.membership.displayName ?? s.membership.user.name) : null,
+      position: s.position?.name ?? null,
+      location: s.location.name,
+    },
+  };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

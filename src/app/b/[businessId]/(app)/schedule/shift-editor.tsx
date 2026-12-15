@@ -18,6 +18,7 @@ import type { ScheduleWarning } from "@/lib/schedule-warnings";
 import { clockRange } from "@/lib/clock-format";
 import { cn } from "@/lib/utils";
 import { createShiftAction, deleteShiftAction, previewWarningsAction, updateShiftAction } from "./actions";
+import { ConflictNotice, type Conflict } from "./conflict-notice";
 import { PersonPanel } from "./person-panel";
 import type { QuickDraft } from "./quick-shift";
 import type { BoardData, BoardShift } from "./types";
@@ -141,6 +142,31 @@ export function ShiftEditor({
     router.refresh();
   };
 
+  // Someone else changed the shift after this editor opened: shown, never saved over silently.
+  const [conflict, setConflict] = useState<Conflict | null>(null);
+  function save(force = false) {
+    if (!s) return run<unknown>(() => createShiftAction(data.businessId, payload), done, { success: t("created") });
+    run(
+      () => updateShiftAction(data.businessId, { ...payload, id: s.id, seen: force ? undefined : s.version }),
+      (r) => {
+        if (r.conflict) return setConflict({ action: "save", info: r.conflict });
+        done();
+        undoToast(t("saved"), { revert: { shift: s, updatedAt: r.updatedAt } });
+      },
+    );
+  }
+  function remove(force = false) {
+    if (!s) return;
+    run(
+      () => deleteShiftAction(data.businessId, { id: s.id, seen: force ? undefined : s.version }),
+      (r) => {
+        if (r.conflict) return setConflict({ action: "delete", info: r.conflict });
+        done();
+        undoToast(t("deleted"), { restoreIds: [s.id] });
+      },
+    );
+  }
+
   function applyTemplate(id: string) {
     const tp = data.templates.find((x) => x.id === id);
     if (!tp) return;
@@ -176,15 +202,7 @@ export function ShiftEditor({
           className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
-            if (s)
-              run(
-                () => updateShiftAction(data.businessId, { ...payload, id: s.id }),
-                (r) => {
-                  done();
-                  undoToast(t("saved"), { revert: { shift: s, updatedAt: r.updatedAt } });
-                },
-              );
-            else run<unknown>(() => createShiftAction(data.businessId, payload), done, { success: t("created") });
+            save();
           }}
         >
           <div className="grid grid-cols-2 gap-2">
@@ -299,23 +317,17 @@ export function ShiftEditor({
           </div>
         )}
         </div>
+        {conflict && (
+          <ConflictNotice
+            conflict={conflict}
+            pending={pending}
+            onForce={() => (conflict.action === "save" ? save(true) : remove(true))}
+            onDiscard={done}
+          />
+        )}
         <DialogFooter>
           {s && (
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={pending}
-              className="sm:mr-auto"
-              onClick={() =>
-                run(
-                  () => deleteShiftAction(data.businessId, { id: s.id }),
-                  () => {
-                    done();
-                    undoToast(t("deleted"), { restoreIds: [s.id] });
-                  },
-                )
-              }
-            >
+            <Button type="button" variant="destructive" disabled={pending} className="sm:mr-auto" onClick={() => remove()}>
               {t("delete")}
             </Button>
           )}

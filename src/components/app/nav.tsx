@@ -80,7 +80,7 @@ export function BottomTabBar({ base }: { base: string }) {
   return (
     <nav
       aria-label={t("mainNavigation")}
-      className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden print:hidden"
       data-testid="bottom-tab-bar"
     >
       <ul className="grid grid-cols-5">
@@ -117,7 +117,7 @@ export function SideNav({ base, items }: { base: string; items: NavKey[] }) {
   const pulse = usePulse();
   const unread = pulse.messages + pulse.announcements;
   return (
-    <nav aria-label={t("mainNavigation")} className="hidden w-56 shrink-0 border-r md:block" data-testid="side-nav">
+    <nav aria-label={t("mainNavigation")} className="hidden w-56 shrink-0 border-r md:block print:hidden" data-testid="side-nav">
       <ul className="sticky top-14 space-y-1 p-3">
         {items.map((key) => {
           const Icon = ICONS[key];

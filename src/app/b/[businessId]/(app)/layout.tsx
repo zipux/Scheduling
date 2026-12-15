@@ -30,8 +30,8 @@ export default async function BusinessLayout({ children, params }: LayoutProps<"
 
   return (
     <PulseProvider businessId={businessId}>
-    <div className="flex min-h-dvh flex-col">
-      <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/95 px-4 backdrop-blur">
+    <div className="flex min-h-dvh flex-col print:min-h-0">
+      <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/95 px-4 backdrop-blur print:hidden">
         <Link href={base} className="flex min-h-11 min-w-0 items-center font-semibold">
           <span className="truncate">{ctx.business.name}</span>
         </Link>
@@ -48,7 +48,7 @@ export default async function BusinessLayout({ children, params }: LayoutProps<"
       </header>
       <div className="flex flex-1">
         <SideNav base={base} items={items} />
-        <main id="main" tabIndex={-1} className="pb-tabbar w-full min-w-0 flex-1 px-4 pt-4 md:px-6">
+        <main id="main" tabIndex={-1} className="pb-tabbar w-full min-w-0 flex-1 px-4 pt-4 md:px-6 print:p-0">
           {children}
         </main>
       </div>

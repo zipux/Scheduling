@@ -20,6 +20,8 @@ export interface BoardShift {
   started: boolean;
   warnings: ScheduleWarning[];
   geofenceOverride: { mode: "off" } | { mode: "custom"; lat: number; lng: number; radiusM: number } | null;
+  /** As loaded, to tell when someone else has changed it since (see shiftVersion). */
+  version: string;
 }
 
 export interface BoardMember {
@@ -31,6 +33,8 @@ export interface BoardMember {
 
 export interface BoardData {
   businessId: string;
+  /** Heads the printed week. */
+  businessName: string;
   weekStart: string;
   prevWeek: string;
   nextWeek: string;

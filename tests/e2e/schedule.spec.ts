@@ -321,4 +321,98 @@ test.describe("Phase 4 — scheduling", () => {
     await page.goto(`${base}/people`);
     await expect(page.getByTestId("member-list").getByRole("link", { name: /Aisha Assistant/ })).toHaveAttribute("href", opened);
   });
+
+  test("two managers on one shift: saving or deleting over the other's change asks first", async ({ page, browser }, info) => {
+    test.skip(info.project.name !== "desktop", "desktop only: mutates shared seed data");
+    const base = await signInToBusiness(page, "manager@maple.example.com");
+    const week = addDays(mondayOf(new Date()), 7 * 10);
+    await openSchedule(page, base, `?week=${week}`);
+    const emma = page.getByTestId("schedule-grid").getByRole("row", { name: /Emma Server/ });
+    await page.getByRole("button", { name: "Add shift", exact: true }).click();
+    const d = page.getByRole("dialog");
+    await d.getByLabel("Date").fill(addDays(week, 1));
+    await d.getByLabel("Employee").selectOption({ label: "Emma Server" });
+    await d.getByRole("button", { name: "Create" }).click();
+    await expect(emma).toContainText("9 AM–5 PM");
+
+    // The owner, in another browser, changes the same shift.
+    const other = await browser.newContext();
+    const owner = await other.newPage();
+    await signInToBusiness(owner, "owner@maple.example.com");
+    const ownerEmma = owner.getByTestId("schedule-grid").getByRole("row", { name: /Emma Server/ });
+    async function ownerSetsStart(from: string, start: string, shown: string) {
+      await openSchedule(owner, base, `?week=${week}&loc=all`);
+      await ownerEmma.getByTestId("shift-chip").filter({ hasText: from }).click();
+      const pop = owner.getByTestId("quick-shift");
+      await pop.getByLabel("Start").fill(start);
+      await pop.getByLabel("Start").blur();
+      await pop.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(ownerEmma).toContainText(shown);
+    }
+
+    // The manager had it open already: Save shows what it is now, and goes ahead only when asked.
+    await emma.getByTestId("shift-chip").click();
+    const pop = page.getByTestId("quick-shift");
+    await ownerSetsStart("9 AM–5 PM", "10a", "10 AM–5 PM");
+    await pop.getByLabel("End").fill("6p");
+    await pop.getByLabel("End").blur();
+    await pop.getByRole("button", { name: "Save", exact: true }).click();
+    const conflict = pop.getByTestId("shift-conflict");
+    await expect(conflict).toContainText("Someone changed this shift");
+    await expect(conflict).toContainText("10 AM–5 PM · Emma Server");
+    await conflict.getByRole("button", { name: "Save mine anyway" }).click();
+    await expect(pop).toHaveCount(0);
+    await expect(emma).toContainText("9 AM–6 PM");
+
+    // Deleting over a change: "Don't delete" keeps the other change.
+    await emma.getByTestId("shift-chip").click();
+    await ownerSetsStart("9 AM–6 PM", "11a", "11 AM–6 PM");
+    await pop.getByRole("button", { name: "Delete" }).click();
+    await expect(conflict).toContainText("11 AM–6 PM");
+    await conflict.getByRole("button", { name: "Don't delete" }).click();
+    await expect(pop).toHaveCount(0);
+    await expect(emma).toContainText("11 AM–6 PM");
+    await other.close();
+  });
+
+  test("show only some positions: remembered in this browser until All positions", async ({ page }, info) => {
+    test.skip(info.project.name !== "desktop", "the grid of people is on larger screens");
+    const base = await signInToBusiness(page, "manager@maple.example.com");
+    await openSchedule(page, base, `?week=${addDays(mondayOf(new Date()), 7 * 11)}`);
+    const grid = page.getByTestId("schedule-grid");
+    const row = (name: RegExp) => grid.getByRole("row", { name });
+    const filter = page.getByTestId("position-filter");
+    await expect(filter.getByRole("button", { name: "All positions" })).toHaveAttribute("aria-pressed", "true");
+
+    await filter.getByRole("button", { name: "Kitchen" }).click();
+    await expect(row(/Noah Cook/)).toBeVisible();
+    await expect(row(/Emma Server/)).toHaveCount(0);
+    await filter.getByRole("button", { name: "Bar" }).click();
+    await expect(row(/Mia Bartender/)).toBeVisible();
+    await expect(row(/Open shifts/)).toBeVisible();
+
+    await page.reload();
+    await expect(row(/Noah Cook/)).toBeVisible();
+    await expect(row(/Emma Server/)).toHaveCount(0);
+    await filter.getByRole("button", { name: "All positions" }).click();
+    await expect(row(/Emma Server/)).toBeVisible();
+  });
+
+  test("printing: the week grid with a heading, without the app's controls", async ({ page }) => {
+    const base = await signInToBusiness(page, "manager@maple.example.com");
+    await openSchedule(page, base);
+    if (!isMobile(page)) await expect(page.getByRole("button", { name: "Print" })).toBeVisible();
+    await expect(page.getByTestId("print-header")).toBeHidden();
+
+    await page.emulateMedia({ media: "print" });
+    const heading = page.getByTestId("print-header");
+    await expect(heading).toContainText("Maple Bistro · King St");
+    await expect(heading).toContainText(/Week of .+ · Printed /);
+    // The grid, from a phone too, and none of the controls or planning figures.
+    await expect(page.getByTestId("schedule-grid")).toBeVisible();
+    await expect(page.getByTestId("schedule-day-list")).toBeHidden();
+    await expect(page.getByRole("button", { name: "Add shift", exact: true })).toBeHidden();
+    await expect(page.getByTestId("week-hours").first()).toBeHidden();
+    await expect(page.getByTestId("side-nav")).toBeHidden();
+  });
 });

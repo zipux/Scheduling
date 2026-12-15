@@ -258,3 +258,16 @@ The four tests listed above no longer depend on the day they run:
 - Open shifts: the editor lists who could work them, and staff who could take one are told after publishing (`src/server/services/open-shifts.ts`).
 - Undo after deleting, moving or editing one shift; weekly hours and overtime flag under each name.
 - Not done, suggested to the owner: minimum staffing levels, quick view on phones, publishing part of a week, warning when two managers edit the same shift, position filter, printable week.
+
+## Schedule: two managers on one shift, position filter, printing (2026-12-15)
+
+- Saving or deleting a shift someone changed after you opened it shows what it is now and asks first. Dragging a changed shift refreshes the schedule instead of moving it (`shiftConflict` in `src/server/services/schedule.ts`, `conflict-notice.tsx`).
+- Position chips above the schedule, remembered per business in the browser.
+- Print button: the week on one landscape sheet, as filtered, without the app's menus or manager figures.
+- Tests: typecheck and lint clean. Unit 229 passed. Integration: the new `shift-conflict.test.ts` passes (3); the full suite (180) passed before these changes and wasn't re-run. E2E full run: 109 passed, 2 failed, 19 skipped (by design). The three new e2e tests pass.
+  - `onboarding › platform admin creates a business…` (desktop) failed once with a server error page and passed on re-run.
+  - `schedule › statutory holidays` (desktop) failed in the full run and again when run right after the onboarding test: the grid briefly held two Thanksgiving badges. Run on its own it passes 3 out of 3, so it depends on what ran before it. The cause isn't found yet; to be discussed with the owner.
+- Not done, decided with the owner:
+  - Publishing part of a week: still to be discussed (which days can be chosen). Staff will see days not yet published as empty, with no "Not posted yet" label.
+  - Publishing one person's shifts early: later, alongside publishing part of a week.
+  - Minimum staffing levels and the quick view on phones: not for now.
