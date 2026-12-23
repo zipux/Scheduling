@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { rawDb } from "./client";
 
 /**
@@ -165,6 +166,14 @@ const CREATE_OPS = new Set(["create", "createMany", "createManyAndReturn"]);
 const DATA_OPS = new Set(["create", "createMany", "createManyAndReturn", "update", "updateMany", "updateManyAndReturn"]);
 
 type Row = Record<string, unknown>;
+type Counter = Record<string, { count: (a: unknown) => Promise<number> }>;
+
+/**
+ * The transaction running right now, so reference checks can use its connection. On a
+ * second one, a handful of simultaneous transactions (ten people claiming a shift) each
+ * hold a connection while waiting for another, and none can finish.
+ */
+const openTransaction = new AsyncLocalStorage<{ businessId: string; tx: Counter }>();
 
 const USER_PRIVATE = new Set(["memberships", "sessions", "accounts"]);
 
@@ -225,10 +234,10 @@ export function tenantDb(businessId: string) {
         throw new TenantViolationError(`nested relation write on ${model}.${field} is not allowed`);
       }
     }
+    const open = openTransaction.getStore();
+    const reader = open?.businessId === businessId ? open.tx : (rawDb as unknown as Counter);
     for (const c of checks) {
-      const delegate = (rawDb as unknown as Record<string, { count: (a: unknown) => Promise<number> }>)[
-        lowerFirst(c.model)
-      ];
+      const delegate = reader[lowerFirst(c.model)];
       const unique = [...new Set(c.ids)];
       const n = await delegate.count({ where: { id: { in: unique }, businessId } });
       if (n !== unique.length) {
@@ -237,7 +246,7 @@ export function tenantDb(businessId: string) {
     }
   }
 
-  return rawDb.$extends({
+  const scoped = rawDb.$extends({
     name: "tenant",
     query: {
       $allModels: {
@@ -309,6 +318,15 @@ export function tenantDb(businessId: string) {
       },
     },
   });
+
+  // `tx` is scoped to this business like `scoped` itself; this only remembers which one is open.
+  type Transact = typeof scoped.$transaction;
+  const transact = scoped.$transaction.bind(scoped) as (work: unknown, options?: unknown) => Promise<unknown>;
+  const $transaction = ((work: unknown, options?: unknown) =>
+    typeof work === "function"
+      ? transact((tx: unknown) => openTransaction.run({ businessId, tx: tx as Counter }, () => work(tx)), options)
+      : transact(work, options)) as Transact;
+  return new Proxy(scoped, { get: (target, key) => (key === "$transaction" ? $transaction : Reflect.get(target, key)) });
 }
 
 export type TenantDb = ReturnType<typeof tenantDb>;

@@ -165,6 +165,44 @@ describe("tenant isolation — writes", () => {
     expect(res).toEqual([]);
   });
 
+  it("cannot reference B's rows inside a transaction either, and nothing is kept", async () => {
+    const dbA = tenantDb(A.business.id);
+    await expect(
+      dbA.$transaction(async (tx) => {
+        await tx.shift.update({ where: { id: A.shift.id }, data: { notes: "half done" } });
+        await tx.shift.update({ where: { id: A.shift.id }, data: { membershipId: B.employee.id } });
+      }),
+    ).rejects.toThrow(TenantViolationError);
+    const after = await dbA.shift.findUniqueOrThrow({ where: { id: A.shift.id } });
+    expect(after.notes).not.toBe("half done");
+    expect(after.membershipId).not.toBe(B.employee.id);
+    // Another business's client used inside keeps its own rules.
+    await expect(
+      dbA.$transaction(async () => tenantDb(B.business.id).shift.update({ where: { id: B.shift.id }, data: { membershipId: A.employee.id } })),
+    ).rejects.toThrow(TenantViolationError);
+  });
+
+  it("more transactions at once than there are connections all finish", async () => {
+    const dbA = tenantDb(A.business.id);
+    // Each one holds its connection until all the first ten have theirs, then writes a
+    // reference that has to be checked. (The pool has 10 connections.)
+    let holding = 0;
+    const work = Array.from({ length: 25 }, (_, i) =>
+      dbA.$transaction(
+        async (tx) => {
+          await tx.shift.count();
+          holding++;
+          while (holding < 10) await new Promise((r) => setTimeout(r, 5));
+          await tx.shiftTemplate.create({ data: { name: `pool ${i}`, startMinutes: 540, endMinutes: 1020, positionId: A.position.id } as never });
+        },
+        { maxWait: 20_000, timeout: 20_000 },
+      ),
+    );
+    const failed = (await Promise.allSettled(work)).filter((r) => r.status === "rejected");
+    expect(failed).toEqual([]);
+    expect(await dbA.shiftTemplate.count({ where: { name: { startsWith: "pool " } } })).toBe(25);
+  });
+
   it("requires a businessId", () => {
     expect(() => tenantDb("")).toThrow(TenantViolationError);
   });
