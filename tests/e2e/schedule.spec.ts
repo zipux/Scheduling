@@ -311,6 +311,96 @@ test.describe("Phase 4 — scheduling", () => {
     await expect(row(/Open shifts/).getByTestId("shift-chip")).toHaveCount(1);
   });
 
+  test("Day view: everyone is listed, counts follow each change, and it moves along with the quick view", async ({ page }, info) => {
+    test.skip(info.project.name !== "desktop", "the quick view is for larger screens; phones are covered below");
+    const base = await signInToBusiness(page, "manager@maple.example.com");
+    const week = addDays(mondayOf(new Date()), 7 * 12);
+    await openSchedule(page, base, `?week=${week}`);
+    const view = page.getByRole("group", { name: "View" });
+    await view.getByRole("button", { name: "Day" }).click();
+    await expect(page.getByTestId("schedule-grid")).toHaveCount(0);
+    const grid = page.getByTestId("day-grid");
+    const row = (name: RegExp) => grid.getByRole("row", { name });
+    const counts = (name: string) => page.getByTestId("day-counts").getByRole("row", { name });
+
+    // Nobody works yet, and everyone is there all the same.
+    await expect(row(/Noah Cook/)).toContainText("Free · add a shift");
+    await expect(row(/Emma Server/)).toBeVisible();
+    await expect(counts("Kitchen").getByText("1", { exact: true })).toHaveCount(0);
+
+    await row(/Noah Cook/).getByRole("button", { name: /^Add shift for Noah Cook/ }).click();
+    const pop = page.getByTestId("quick-shift");
+    await expect(pop).toContainText("Noah Cook · Monday");
+    await pop.getByLabel("Start").fill("11a");
+    await pop.getByLabel("End").fill("5p");
+    await pop.getByLabel("End").blur();
+    await pop.getByRole("group", { name: "After saving, go to" }).getByRole("button", { name: /Next day/ }).click();
+    await pop.getByRole("button", { name: "Save, then Tuesday" }).click();
+    // Both the quick view and the day behind it move on, and stay there once the page has refreshed.
+    await expect(pop).toContainText("Noah Cook · Tuesday");
+    const days = page.getByTestId("day-view").getByRole("group", { name: "Days" });
+    await expect(days.getByRole("button", { name: /^Tue/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(days.getByRole("button", { name: /^Mon/ })).toContainText("1 person");
+    await page.waitForTimeout(2000); // a late page reload used to close it here
+    await expect(pop).toContainText("Noah Cook · Tuesday");
+    await page.keyboard.press("Escape");
+
+    // Six hours, six ones in the Kitchen row.
+    await days.getByRole("button", { name: /^Mon/ }).click();
+    await expect(counts("Kitchen").getByText("1", { exact: true })).toHaveCount(6);
+    await expect(row(/Noah Cook/).getByTestId("day-bar")).toContainText("11 AM–5 PM");
+
+    // Changing the shift changes the counts.
+    await row(/Noah Cook/).getByTestId("day-bar").click();
+    await pop.getByLabel("End").fill("4p");
+    await pop.getByLabel("End").blur();
+    await pop.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(counts("Kitchen").getByText("1", { exact: true })).toHaveCount(5);
+
+    // The view and the day survive a reload, and the next week opens on the same weekday.
+    await page.reload();
+    await expect(row(/Noah Cook/).getByTestId("day-bar")).toContainText("11 AM–4 PM");
+    await days.getByRole("button", { name: /^Thu/ }).click();
+    await page.getByRole("link", { name: "Next week" }).click();
+    await expect(page).toHaveURL(new RegExp(`week=${addDays(week, 7)}`));
+    await expect(days.getByRole("button", { name: /^Thu/ })).toHaveAttribute("aria-pressed", "true");
+    await view.getByRole("button", { name: "Week" }).click();
+    await expect(page.getByTestId("schedule-grid")).toBeVisible();
+  });
+
+  test("Day view on a phone: swipe the hours, tap a row for the full editor", async ({ page }, info) => {
+    test.skip(info.project.name !== "mobile", "phones only");
+    const base = await signInToBusiness(page, "manager@maple.example.com");
+    const week = addDays(mondayOf(new Date()), 7 * 12);
+    await openSchedule(page, base, `?week=${addDays(week, -7)}`);
+    // The day list keeps a day selected when the week changes.
+    await page.getByRole("tab", { name: /^Wed/ }).click();
+    await page.getByRole("link", { name: "Next week" }).click();
+    await expect(page).toHaveURL(new RegExp(`week=${week}`));
+    await expect(page.getByRole("tab", { name: /^Wed/ })).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("group", { name: "View" }).getByRole("button", { name: "Day" }).click();
+    await expectNoHorizontalScroll(page);
+    const days = page.getByTestId("day-view").getByRole("group", { name: "Days" });
+    await expect(days.getByRole("button", { name: /^Wed/ })).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("day-grid").getByRole("button", { name: /^Add shift for Emma Server/ }).click();
+    const d = page.getByRole("dialog");
+    await expect(d.getByLabel("Date")).toHaveValue(addDays(week, 2));
+    await expect(d.getByLabel("Employee").locator("option:checked")).toHaveText("Emma Server");
+    await d.getByRole("button", { name: "Cancel" }).click();
+  });
+
+  test("Day view for staff: published shifts only, nothing to change", async ({ page }) => {
+    const base = await signInToBusiness(page, "noah@maple.example.com");
+    await openSchedule(page, base, "?view=team");
+    await page.getByRole("group", { name: "View" }).getByRole("button", { name: "Day" }).click();
+    const grid = page.getByTestId("day-grid");
+    await expect(grid.getByRole("row", { name: /Emma Server/ })).toBeVisible();
+    await expect(grid.getByRole("button")).toHaveCount(0);
+    await expect(grid.locator('a[href*="/people/"]')).toHaveCount(0);
+    await expect(grid.getByText("Free", { exact: false })).toHaveCount(0);
+    await expect(grid.getByText("Draft")).toHaveCount(0);
+  });
+
   test("a name in the grid opens that person's page under People", async ({ page }, info) => {
     test.skip(info.project.name !== "desktop", "the grid of names is on larger screens");
     const base = await signInToBusiness(page, "manager@maple.example.com");

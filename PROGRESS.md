@@ -268,6 +268,16 @@ The four tests listed above no longer depend on the day they run:
   - `onboarding › platform admin creates a business…` (desktop) failed once with a server error page and passed on re-run.
   - `schedule › statutory holidays` (desktop) failed in the full run and again when run right after the onboarding test: the grid briefly held two Thanksgiving badges. Run on its own it passes 3 out of 3, so it depends on what ran before it. The cause isn't found yet; to be discussed with the owner.
 - Not done, decided with the owner:
-  - Publishing part of a week: still to be discussed (which days can be chosen). Staff will see days not yet published as empty, with no "Not posted yet" label.
-  - Publishing one person's shifts early: later, alongside publishing part of a week.
+  - Publishing part of a week: dropped. Publish always sends out the whole week.
+  - Publishing one person's shifts early: a possible later idea, not planned.
   - Minimum staffing levels and the quick view on phones: not for now.
+
+## Schedule: Day view, and simultaneous claims (2026-12-23)
+
+- Week / Day switch on the schedule. Day shows one day by the hour: how many people are on in each position, then everyone's shifts as bars, with people who aren't working listed too (`day-view.tsx`, `src/lib/day-timeline.ts`). Works on phones, for staff (published shifts only) and in print.
+- Fixed: ten people claiming one open shift at once sometimes left it with nobody, after a 30-second wait. Each transaction needed a second database connection for its reference checks and together they used up the pool (`src/server/db/tenant.ts`). The same applied to swaps, timesheet approval, time corrections and people's assignments.
+- Fixed: on phones, going to another week left the day list with no day selected.
+- Tests: typecheck, lint and production build clean. Unit 238 passed, integration 185 passed. E2E: mobile 54 passed, 15 skipped by design; desktop 62 passed, 6 skipped by design, 1 failed: the magic-link test opened a notification email that arrived at the same moment. It now looks for the sign-in email, and `foundation.spec.ts` passes on both sizes. E2E and integration ran against a temporary local Postgres.
+- `schedule › statutory holidays` passed in every run today; why it failed on 2026-12-15 is still not known.
+- Before launch: package security updates (`npm audit --omit=dev`: 35, 4 critical; Next.js and Better Auth have fixes).
+- Not done: minimum people per hour and opening hours, to mark short hours in red.

@@ -32,9 +32,10 @@ export async function expectNoHorizontalScroll(page: Page) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
-export async function latestEmailText(page: Page, to: string) {
+/** `subject` matters for seeded people: a notification may be sent to them at any minute. */
+export async function latestEmailText(page: Page, to: string, subject: RegExp) {
   await page.goto("/dev/emails");
-  await page.getByTestId("dev-email-list").getByRole("link").filter({ hasText: to }).first().click();
+  await page.getByTestId("dev-email-list").getByRole("link").filter({ hasText: to }).filter({ hasText: subject }).first().click();
   await page.getByText("Plain text").click();
   return (await page.getByTestId("dev-email-text").textContent()) ?? "";
 }

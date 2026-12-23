@@ -138,6 +138,8 @@ describe("who could work a shift", () => {
   it("the grid's weekly hours include locations that aren't on screen", async () => {
     const p = await loadPlanning(await ctxFor(mgr), "2031-05-05", [{ id: A.location.id, timezone: "America/Toronto" }], [ann, ben]);
     expect(p.hoursElsewhere).toEqual({ [ben]: 5 });
+    // The same shift, with its times: the Day view must not show Ben as free then.
+    expect(p.elsewhere).toEqual([expect.objectContaining({ membershipId: ben })]);
   });
 });
 

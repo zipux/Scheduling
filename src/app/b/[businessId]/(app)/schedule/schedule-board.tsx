@@ -15,21 +15,20 @@ import type { PanelPosition } from "@/components/app/use-drag-panel";
 import { warningText } from "@/components/app/warning-text";
 import { clockRange, shortClock } from "@/lib/clock-format";
 import { formatCents } from "@/lib/money";
+import { isDateKey, weekdayOfKey } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { moveShiftAction, publishWeekAction, saveLocationPreferenceAction } from "./actions";
+import { dayLabel, HATCH_AMBER, HATCH_GREY, OPEN, statusClass, WeekHours } from "./board-parts";
 import { ClearWeek, CopyWeek } from "./copy-week";
-import { dayStatus, fmtHours, overtimeStatus, weekHours, type DayStatus } from "./planning";
+import { DayView, groupByPosition } from "./day-view";
+import { dayStatus, fmtHours, weekHours, type DayStatus } from "./planning";
 import { QuickShift, type Direction, type QuickTarget } from "./quick-shift";
 import { ShiftEditor, type EditorSeed } from "./shift-editor";
 import { TemplatesDialog } from "./templates-dialog";
 import type { BoardData, BoardShift } from "./types";
 import { useUndoToast } from "./undo-toast";
 
-const OPEN = "__open__";
 const DIRECTION_KEY = "schedule.quick.direction";
-
-const HATCH_GREY = "bg-[repeating-linear-gradient(135deg,var(--color-zinc-200)_0_3px,transparent_3px_9px)] dark:bg-[repeating-linear-gradient(135deg,var(--color-zinc-800)_0_3px,transparent_3px_9px)]";
-const HATCH_AMBER = "bg-[repeating-linear-gradient(135deg,var(--color-amber-200)_0_3px,transparent_3px_9px)] dark:bg-[repeating-linear-gradient(135deg,var(--color-amber-900)_0_3px,transparent_3px_9px)]";
 
 function subscribeDirection(cb: () => void) {
   window.addEventListener(DIRECTION_KEY, cb);
@@ -53,19 +52,21 @@ function subscribePositions(cb: () => void) {
   };
 }
 
-/** Cell background for a person's availability that day. */
-function statusClass(st: DayStatus) {
-  return st.kind === "between" ? "bg-emerald-50 dark:bg-emerald-950/40" : st.kind === "unavailable" ? HATCH_GREY : st.kind === "timeOff" ? HATCH_AMBER : "";
-}
-
-function dayLabel(date: string, style: "short" | "long" = "short") {
-  const d = new Date(`${date}T12:00:00Z`);
-  return new Intl.DateTimeFormat("en-CA", {
-    weekday: "short",
-    day: "numeric",
-    month: style === "long" ? "long" : "short",
-    timeZone: "UTC",
-  }).format(d);
+/**
+ * Week or Day (remembered in this browser) and the day being looked at (in this tab).
+ * Not in the link: changing the link while the page refreshes after a save makes Next.js
+ * reload the page, which closes the quick view.
+ */
+const VIEW_EVENT = "schedule.view";
+const viewKey = (businessId: string) => `schedule.view.${businessId}`;
+const dayKey = (businessId: string) => `schedule.day.${businessId}`;
+function subscribeView(cb: () => void) {
+  window.addEventListener(VIEW_EVENT, cb);
+  window.addEventListener("storage", cb);
+  return () => {
+    window.removeEventListener(VIEW_EVENT, cb);
+    window.removeEventListener("storage", cb);
+  };
 }
 
 function ShiftChip({
@@ -142,20 +143,6 @@ function ShiftChip({
   );
 }
 
-/** Planned hours this week under a name, flagged when overtime is close. Managers only. */
-function WeekHours({ data, memberId }: { data: BoardData; memberId: string }) {
-  const t = useTranslations("schedule");
-  if (!data.planning) return null;
-  const total = weekHours(data, memberId);
-  const hours = fmtHours(total);
-  const st = overtimeStatus(total, data.planning.weeklyThresholdHours);
-  return (
-    <span className={cn("mt-0.5 block text-xs tabular-nums print:hidden", st.kind === "ok" ? "text-muted-foreground" : "font-medium text-amber-800 dark:text-amber-300")} data-testid="week-hours">
-      {st.kind === "over" ? t("weekHoursOver", { hours, over: fmtHours(st.by) }) : st.kind === "close" ? t("weekHoursClose", { hours, left: fmtHours(st.by) }) : t("weekHours", { hours })}
-    </span>
-  );
-}
-
 export function ScheduleBoard({ data }: { data: BoardData }) {
   const t = useTranslations("schedule");
   const tw = useTranslations("warnings");
@@ -180,7 +167,18 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
   const planning = data.canEdit && !!data.planning;
   const [publishOpen, setPublishOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
-  const [day, setDay] = useState(data.days.includes(data.today) ? data.today : data.days[0]);
+  const dayView = useSyncExternalStore(subscribeView, () => window.localStorage.getItem(viewKey(data.businessId)) === "day", () => false);
+  const lastDay = useSyncExternalStore(subscribeView, () => window.sessionStorage.getItem(dayKey(data.businessId)) ?? "", () => "");
+  // The day last looked at; in another week, today or else the same weekday.
+  const day = data.days.includes(lastDay) ? lastDay : data.days.includes(data.today) ? data.today : data.days[isDateKey(lastDay) ? (weekdayOfKey(lastDay) + 6) % 7 : 0];
+  const setDay = (d: string) => {
+    window.sessionStorage.setItem(dayKey(data.businessId), d);
+    window.dispatchEvent(new Event(VIEW_EVENT));
+  };
+  const setDayView = (on: boolean) => {
+    window.localStorage.setItem(viewKey(data.businessId), on ? "day" : "week");
+    window.dispatchEvent(new Event(VIEW_EVENT));
+  };
   const [dragOver, setDragOver] = useState<string | null>(null);
 
   const storedPositions = useSyncExternalStore(
@@ -203,7 +201,7 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
     ? data.members.filter((m) => m.positionIds.some((id) => picked.includes(id)) || data.shifts.some((s) => s.membershipId === m.id && shown(s)))
     : data.members;
   const pickedNames = filterChoices.filter((p) => picked.includes(p.id)).map((p) => p.name);
-  const visibleDrafts = data.shifts.some((s) => s.status === "draft" && shown(s));
+  const visibleDrafts = data.shifts.some((s) => s.status === "draft" && shown(s) && (!dayView || s.date === day));
 
   const all = data.scope.selected === "all";
   const showLocation = all || data.locations.length > 1;
@@ -236,6 +234,23 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
     );
   }
 
+  const groups = dayView ? groupByPosition(data, visibleMembers, shown, filtering ? picked : []) : [];
+  // "Save, then next" follows the order of the names on screen.
+  const peopleInOrder = dayView ? groups.flatMap((g) => g.members) : visibleMembers;
+  // The quick view is made for larger screens; phones use the full editor, as in the day list.
+  const quickFits = () => planning && window.matchMedia("(min-width: 768px)").matches;
+  const dropProps = (date: string, rowId: string): React.HTMLAttributes<HTMLElement> =>
+    data.canEdit
+      ? {
+          onDragOver: (e) => {
+            e.preventDefault();
+            setDragOver(`${rowId}|${date}`);
+          },
+          onDragLeave: () => setDragOver(null),
+          onDrop: (e) => onDrop(e, date, rowId),
+        }
+      : {};
+
   const rows = [{ id: OPEN, name: t("openShifts") }, ...visibleMembers.map((m) => ({ id: m.id, name: m.name }))];
   const loaded = data.wages && data.wages.burdenPercent !== null ? Math.round(data.wages.week * (1 + data.wages.burdenPercent / 100)) : null;
 
@@ -247,7 +262,7 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
           {data.businessName} · {data.locations.map((l) => l.name).join(", ")}
         </p>
         <p className="text-sm">
-          {[t("weekOf", { date: dayLabel(data.weekStart, "long") }), filtering ? pickedNames.join(", ") : null, t("print.printedOn", { date: dayLabel(data.today, "long") })]
+          {[dayView ? dayLabel(day, "long") : t("weekOf", { date: dayLabel(data.weekStart, "long") }), filtering ? pickedNames.join(", ") : null, t("print.printedOn", { date: dayLabel(data.today, "long") })]
             .filter(Boolean)
             .join(" · ")}
         </p>
@@ -275,6 +290,19 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
           <Link href={href({ week: data.nextWeek })} aria-label={t("nextWeek")} className="inline-flex size-11 items-center justify-center rounded-lg border md:size-9">
             <ChevronRight className="size-4" />
           </Link>
+        </div>
+        <div role="group" aria-label={t("dayView.view")} className="inline-flex rounded-lg border p-0.5">
+          {[false, true].map((on) => (
+            <button
+              key={String(on)}
+              type="button"
+              aria-pressed={dayView === on}
+              onClick={() => setDayView(on)}
+              className={cn("min-h-11 min-w-14 rounded-md px-3 text-sm md:min-h-7.5", dayView === on ? "bg-primary text-primary-foreground" : "hover:bg-muted")}
+            >
+              {on ? t("dayView.day") : t("dayView.week")}
+            </button>
+          ))}
         </div>
         {data.scope.showSwitcher && (
           <NativeSelect
@@ -358,7 +386,7 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
         </div>
       )}
 
-      {planning && (
+      {planning && !dayView && (
         <ul className="mb-2 hidden flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground md:flex print:hidden" aria-label={t("legend.title")}>
           <li className="flex items-center gap-1.5">
             <span className="size-3 rounded-sm bg-background ring-1 ring-border" aria-hidden />
@@ -380,6 +408,21 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
         </ul>
       )}
 
+      {dayView ? (
+        <DayView
+          data={data}
+          day={day}
+          groups={groups}
+          shown={shown}
+          showLocation={showLocation}
+          dragOver={dragOver}
+          onDay={setDay}
+          onOpenShift={(s) => (s.membershipId && quickFits() ? setQuick({ memberId: s.membershipId, date: s.date, shift: s }) : setEditor({ shift: s }))}
+          onAdd={(memberId) => (quickFits() ? setQuick({ memberId, date: day }) : setEditor({ date: day, membershipId: memberId }))}
+          dropProps={dropProps}
+        />
+      ) : (
+        <>
       {/* Desktop grid: employees × days */}
       <div className="hidden overflow-x-auto rounded-lg border md:block print:block print:overflow-visible" data-testid="schedule-grid" tabIndex={0} role="region" aria-label={t("weekGrid")}>
         <table className="w-full min-w-[900px] table-fixed border-collapse text-sm print:min-w-0 print:text-xs">
@@ -437,9 +480,7 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
                         active && "outline-2 -outline-offset-2 outline-primary",
                         "print:bg-transparent print:bg-none",
                       )}
-                      onDragOver={data.canEdit ? (e) => (e.preventDefault(), setDragOver(cellKey)) : undefined}
-                      onDragLeave={() => setDragOver(null)}
-                      onDrop={data.canEdit ? (e) => onDrop(e, d, r.id) : undefined}
+                      {...dropProps(d, r.id)}
                     >
                       {cell.map((s) => (
                         <ShiftChip
@@ -528,19 +569,24 @@ export function ScheduleBoard({ data }: { data: BoardData }) {
           );
         })()}
       </div>
+        </>
+      )}
 
       {quick && (
         <QuickShift
           key={`${quick.memberId}|${quick.date}|${quick.shift?.id ?? "new"}|${quick.draft ? "draft" : ""}`}
           // "Save, then next" moves through the people on screen.
-          data={filtering ? { ...data, members: visibleMembers } : data}
+          data={filtering || dayView ? { ...data, members: peopleInOrder } : data}
           target={quick}
           direction={direction}
           placed={quickPosition}
           onPlaced={setQuickPosition}
           onDirection={chooseDirection}
           onClose={closeQuick}
-          onOpenCell={(memberId, date) => setQuick({ memberId, date })}
+          onOpenCell={(memberId, date) => {
+            if (dayView) setDay(date);
+            setQuick({ memberId, date });
+          }}
           onFullDetails={(target, draft) => {
             closeQuick();
             setEditor({ shift: target.shift, date: target.date, membershipId: target.memberId, draft, fromQuick: true });

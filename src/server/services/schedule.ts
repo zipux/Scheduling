@@ -642,7 +642,8 @@ export async function loadWeek(ctx: BusinessContext, weekStart: string, location
         { id: { in: shifts.map((s) => s.membershipId).filter((m): m is string => !!m) } },
       ],
     },
-    include: { user: { select: { name: true } }, positions: { select: { positionId: true } }, locations: { select: { locationId: true } }, role: { select: { rank: true } } },
+    // The first position is the one the Day view lists them under, so the order must not vary.
+    include: { user: { select: { name: true } }, positions: { select: { positionId: true }, orderBy: { id: "asc" } }, locations: { select: { locationId: true } }, role: { select: { rank: true } } },
     orderBy: [{ role: { rank: "asc" } }, { createdAt: "asc" }],
   });
   const warnings = manager ? await warningsFor(ctx, shifts) : new Map<string, ScheduleWarning[]>();
@@ -678,7 +679,7 @@ export async function loadPlanning(
   const from = dayStart(days[0]);
   const to = dayStart(addDaysKey(days[6], 1));
   const prevDays = weekDays(addDaysKey(weekStart, -7));
-  const [rules, timeOff, prev, payRules, hoursElsewhere] = await Promise.all([
+  const [rules, timeOff, prev, payRules, hoursElsewhere, elsewhere] = await Promise.all([
     ctx.db.availabilityRule.findMany({ where: { membershipId: { in: memberIds }, status: "approved" } }),
     ctx.db.timeOffRequest.findMany({
       where: { membershipId: { in: memberIds }, status: "approved", startsAt: { lt: to }, endsAt: { gt: from } },
@@ -687,6 +688,11 @@ export async function loadPlanning(
     shiftsInWeek(ctx, prevDays[0], locations),
     ctx.db.payRules.findUnique({ where: { businessId: ctx.businessId } }),
     plannedHours(ctx, weekStart, memberIds, { locationId: { notIn: locations.map((l) => l.id) } }),
+    ctx.db.shift.findMany({
+      where: { membershipId: { in: memberIds }, locationId: { notIn: locations.map((l) => l.id) }, deletedAt: null, startsAt: { gte: from, lt: to } },
+      select: { membershipId: true, startsAt: true, endsAt: true, location: { select: { timezone: true } } },
+      orderBy: { startsAt: "asc" },
+    }),
   ]);
   const availability: WeekPlanning["availability"] = {};
   const off: WeekPlanning["timeOff"] = {};
@@ -726,6 +732,12 @@ export async function loadPlanning(
       breakMinutes: s.breakMinutes,
     })),
     hoursElsewhere,
+    elsewhere: elsewhere.map((s) => ({
+      membershipId: s.membershipId!,
+      date: dateKeyInTz(s.startsAt, s.location.timezone),
+      start: timeInTz(s.startsAt, s.location.timezone),
+      end: timeInTz(s.endsAt, s.location.timezone),
+    })),
     minPaidHours: num(payRules?.minimumDailyPayHours),
     weeklyThresholdHours: num(payRules?.weeklyThresholdHours),
   };

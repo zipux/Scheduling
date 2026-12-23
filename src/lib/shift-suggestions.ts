@@ -30,6 +30,8 @@ export interface WeekPlanning {
   lastWeek: { membershipId: string | null; day: number; start: string; end: string; positionId: string | null; locationId: string; breakMinutes: number }[];
   /** memberId → planned paid hours this week at locations that aren't on screen. */
   hoursElsewhere: Record<string, number>;
+  /** This week's shifts at locations that aren't on screen, so nobody there is shown as free. */
+  elsewhere: { membershipId: string; date: string; start: string; end: string }[];
   minPaidHours: number | null;
   weeklyThresholdHours: number | null;
 }

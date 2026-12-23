@@ -767,6 +767,20 @@
       "button": "Print",
       "printedOn": "Printed {date}",
       "drafts": "Shifts marked Draft aren't published yet and may change."
+    },
+    "dayView": {
+      "view": "View",
+      "week": "Week",
+      "day": "Day",
+      "grid": "{date}, hour by hour",
+      "peopleOn": "People on",
+      "working": "{count, plural, =0 {Nobody} one {# person} other {# people}}",
+      "free": "Free · add a shift",
+      "freeOnly": "Only free {range}",
+      "fromDayBefore": "(from the day before)",
+      "hint": "Each number is the fewest people on at any moment in that hour. People on a break are counted. Open shifts aren't, until someone is assigned.",
+      "hintLocations": "Numbers add up every location shown.",
+      "elsewhere": "another location"
     }
   },
   "warnings": {

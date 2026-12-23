@@ -84,7 +84,7 @@ test.describe("Phase 1 — foundation", () => {
     await page.getByRole("button", { name: "Email me a sign-in link" }).click();
     await expect(page.getByRole("status")).toContainText("sign-in link is on its way");
 
-    const text = await latestEmailText(page, "noah@maple.example.com");
+    const text = await latestEmailText(page, "noah@maple.example.com", /sign.?in/i);
     const url = text.match(/https?:\/\/\S+magic-link\/verify\S+/)?.[0];
     expect(url).toBeTruthy();
     await page.goto(url!.replace(/[\])]+$/, ""));

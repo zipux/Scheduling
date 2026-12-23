@@ -81,6 +81,15 @@ test.describe("Phase 9 — accessibility", () => {
     await scanOpen(page, "copy week");
   });
 
+  test("schedule: the Day view", async ({ page }) => {
+    const base = await signInToBusiness(page, "owner@maple.example.com");
+    await page.goto(`${base}/schedule?loc=all`);
+    await page.getByRole("group", { name: "View" }).getByRole("button", { name: "Day" }).click();
+    // The browser remembers the view, so the scan opens it again.
+    await scan(page, `${base}/schedule?loc=all`);
+    await expect(page.getByTestId("day-grid")).toBeVisible();
+  });
+
   test("signed-out pages", async ({ page }) => {
     await scan(page, "/sign-in");
     await scan(page, "/offline");
